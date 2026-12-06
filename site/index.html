@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#fff7ed" />
+    <meta name="description" content="偉人の名言をスマホのフリック入力で打つタイピングゲーム。打ちながら前向きな言葉が身につきます。" />
+    <title>フリック名言タイピング</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f97316'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E5%90%8D%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <main id="app">
+      <section id="screen-home" class="screen">
+        <header class="hero">
+          <h1>フリック名言タイピング</h1>
+          <p class="lead">偉人の名言を、スマホのフリック入力で打とう。<br />打つたびに、前向きな言葉が身につきます。</p>
+        </header>
+
+        <div class="menu">
+          <button type="button" id="btn-time-attack" class="primary">10問タイムアタック</button>
+          <button type="button" id="btn-practice">苦手な文字を練習（5問）</button>
+          <button type="button" id="btn-weak">苦手な文字を見る</button>
+        </div>
+
+        <section class="card">
+          <h2>ベスト記録</h2>
+          <ol id="best-list" class="best-list"></ol>
+          <p id="best-empty" class="muted">まだ記録がありません。</p>
+        </section>
+
+        <details class="card how-to">
+          <summary>遊び方</summary>
+          <ul>
+            <li>名言の読みを<strong>ひらがなのまま</strong>入力します。漢字に変換しないでください。</li>
+            <li>句読点（、。）は打たなくて大丈夫です。</li>
+            <li>濁点や小さい文字は、いつもどおり「゛」や「小」のキーで変えてください。変える途中はミスになりません。</li>
+            <li>間違えた文字は赤くなります。消して打ち直してください。</li>
+            <li>1問打ち終えると、確定しなくても次の問題に進みます。</li>
+            <li>タイムは最初の1文字を打った時から計ります。</li>
+            <li>パソコンのローマ字入力でも遊べます。</li>
+          </ul>
+        </details>
+
+        <p class="footer muted">
+          名言は没後70年以上たった人物の言葉です。海外の名言は原文から独自に訳しました。<br />
+          <a href="https://github.com/horiyuto/flick-meigen">GitHub で見る</a>
+        </p>
+      </section>
+
+      <section id="screen-play" class="screen play" hidden>
+        <header class="play-header">
+          <span id="play-mode" class="badge"></span>
+          <span id="play-progress"></span>
+          <span id="play-time" class="num">0.0秒</span>
+          <span id="play-miss" class="num">ミス 0</span>
+          <button type="button" id="btn-quit" class="small">やめる</button>
+        </header>
+        <div id="play-body" class="play-body">
+          <p id="play-author" class="author"></p>
+          <p id="play-text" class="quote-text"></p>
+          <p id="play-reading" class="reading" aria-label="読み"></p>
+          <p class="typed-line"><span class="muted">入力：</span><span id="play-typed"></span></p>
+          <p id="play-hint" class="hint" aria-live="polite"></p>
+          <input
+            id="input-a"
+            class="typing-input"
+            type="text"
+            lang="ja"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="done"
+            aria-label="ここに読みを入力"
+          />
+          <input
+            id="input-b"
+            class="typing-input"
+            type="text"
+            lang="ja"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="done"
+            aria-label="ここに読みを入力"
+            tabindex="-1"
+          />
+        </div>
+      </section>
+
+      <section id="screen-result" class="screen" hidden>
+        <h2 id="result-title">結果</h2>
+        <p id="result-rank" class="rank"></p>
+        <dl class="stats">
+          <div><dt>タイム</dt><dd id="result-time"></dd></div>
+          <div><dt>正確さ</dt><dd id="result-accuracy"></dd></div>
+          <div><dt>1分あたり</dt><dd id="result-cpm"></dd></div>
+          <div><dt>ミス</dt><dd id="result-misses"></dd></div>
+        </dl>
+
+        <section class="card">
+          <h3>今回ミスした文字</h3>
+          <p id="result-missed" class="missed-chars"></p>
+        </section>
+
+        <div class="menu">
+          <button type="button" id="btn-retry" class="primary">もう一度</button>
+          <button type="button" id="btn-result-practice">苦手な文字を練習（5問）</button>
+          <button type="button" id="btn-result-home">ホームへ</button>
+        </div>
+
+        <section class="card">
+          <h3>今回の名言</h3>
+          <ol id="result-quotes" class="quote-list"></ol>
+        </section>
+      </section>
+
+      <section id="screen-weak" class="screen" hidden>
+        <h2>苦手な文字</h2>
+        <p class="muted">ミスした割合が高い順に表示します。ミス率 = ミス ÷（正しく打った回数 + ミス）</p>
+        <table id="weak-table" class="weak-table">
+          <thead>
+            <tr><th>文字</th><th>ミス</th><th>正しく打った</th><th>ミス率</th></tr>
+          </thead>
+          <tbody id="weak-body"></tbody>
+        </table>
+        <p id="weak-empty" class="muted">まだ記録がありません。タイムアタックで遊ぶと記録されます。</p>
+        <div class="menu">
+          <button type="button" id="btn-weak-practice" class="primary">苦手な文字を練習（5問）</button>
+          <button type="button" id="btn-weak-clear">記録を消す</button>
+          <button type="button" id="btn-weak-home">ホームへ</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

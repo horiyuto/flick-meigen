@@ -1,0 +1,133 @@
+// 出題、タイマー、ミスの記録、結果の計算。
+import { judge } from './judge.js';
+
+export const TIME_ATTACK = 'time-attack';
+export const PRACTICE = 'practice';
+
+export function shuffle(items, rng = Math.random) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+export function pickRandom(quotes, count, rng = Math.random) {
+  return shuffle(quotes, rng).slice(0, count);
+}
+
+export function missRate({ seen = 0, miss = 0 }) {
+  return seen + miss === 0 ? 0 : miss / (seen + miss);
+}
+
+export function rankWeakChars(charStats, limit = Infinity) {
+  return Object.entries(charStats)
+    .map(([char, stat]) => ({ char, seen: stat.seen ?? 0, miss: stat.miss ?? 0, rate: missRate(stat) }))
+    .filter((item) => item.miss > 0)
+    .sort((a, b) => b.rate - a.rate || b.miss - a.miss || a.char.localeCompare(b.char, 'ja'))
+    .slice(0, limit);
+}
+
+// 苦手な文字を多く含む名言を優先して選ぶ。毎回同じにならないよう、上位の候補からランダムに選ぶ。
+export function pickWeak(quotes, charStats, count, rng = Math.random) {
+  const rates = new Map(rankWeakChars(charStats).map((item) => [item.char, item.rate]));
+  if (rates.size === 0) return pickRandom(quotes, count, rng);
+  const ranked = shuffle(quotes, rng)
+    .map((quote) => ({
+      quote,
+      score: [...new Set(quote.reading)].reduce((sum, ch) => sum + (rates.get(ch) ?? 0), 0),
+    }))
+    .sort((a, b) => b.score - a.score);
+  const withWeak = ranked.filter((item) => item.score > 0).length;
+  const pool = ranked.slice(0, Math.max(count, Math.min(withWeak, count * 2)));
+  return shuffle(pool, rng).slice(0, count).map((item) => item.quote);
+}
+
+export class TypingSession {
+  constructor(questions, mode = TIME_ATTACK) {
+    this.questions = questions;
+    this.mode = mode;
+    this.index = 0;
+    this.startedAt = null;
+    this.finishedAt = null;
+    this.misses = 0;
+    this.typedChars = 0;
+    this.charStats = {};
+    this.missedChars = {};
+    this.resetQuestion();
+  }
+
+  get current() {
+    return this.questions[this.index] ?? null;
+  }
+
+  get finished() {
+    return this.finishedAt !== null;
+  }
+
+  resetQuestion() {
+    this.activeMissIndex = -1;
+    this.maxCorrect = 0;
+    this.lastJudge = judge(this.current?.reading ?? '', '');
+  }
+
+  stat(ch) {
+    this.charStats[ch] ??= { seen: 0, miss: 0 };
+    return this.charStats[ch];
+  }
+
+  input(rawInput, now) {
+    const quote = this.current;
+    if (!quote || this.finished) return { judge: this.lastJudge, advanced: false, finished: this.finished };
+
+    const result = judge(quote.reading, rawInput);
+    if (this.startedAt === null && result.typed.length > 0) this.startedAt = now;
+
+    // 同じ位置を打ち直しても、正解した文字は1回だけ数える。
+    for (let i = this.maxCorrect; i < result.correctCount; i += 1) this.stat(quote.reading[i]).seen += 1;
+    if (result.correctCount > this.maxCorrect) {
+      this.typedChars += result.correctCount - this.maxCorrect;
+      this.maxCorrect = result.correctCount;
+    }
+
+    // 同じミスが残っている間は数え直さない。消して打ち直したら、また数える。
+    if (result.missIndex >= 0 && result.missIndex !== this.activeMissIndex) {
+      const ch = quote.reading[result.missIndex];
+      this.misses += 1;
+      this.stat(ch).miss += 1;
+      this.missedChars[ch] = (this.missedChars[ch] ?? 0) + 1;
+    }
+    this.activeMissIndex = result.missIndex;
+    this.lastJudge = result;
+
+    if (!result.complete) return { judge: result, advanced: false, finished: false };
+
+    this.index += 1;
+    if (this.index >= this.questions.length) this.finishedAt = now;
+    this.resetQuestion();
+    return { judge: result, advanced: true, finished: this.finished };
+  }
+
+  elapsed(now) {
+    if (this.startedAt === null) return 0;
+    return (this.finishedAt ?? now) - this.startedAt;
+  }
+
+  result(now = this.finishedAt) {
+    const timeMs = this.elapsed(now);
+    const attempts = this.typedChars + this.misses;
+    return {
+      mode: this.mode,
+      timeMs,
+      typedChars: this.typedChars,
+      misses: this.misses,
+      accuracy: attempts === 0 ? 1 : this.typedChars / attempts,
+      charsPerMinute: timeMs > 0 ? (this.typedChars / timeMs) * 60000 : 0,
+      missedChars: Object.entries(this.missedChars)
+        .map(([char, count]) => ({ char, count }))
+        .sort((a, b) => b.count - a.count || a.char.localeCompare(b.char, 'ja')),
+      quotes: this.questions.slice(0, this.index),
+    };
+  }
+}

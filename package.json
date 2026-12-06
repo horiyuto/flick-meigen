@@ -1,0 +1,12 @@
+{
+  "name": "flick-meigen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "スマホのフリック入力で偉人の名言を打つタイピングゲーム",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "start": "node scripts/serve.js"
+  },
+  "license": "MIT"
+}
