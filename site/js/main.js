@@ -1,5 +1,6 @@
 import { QUOTES } from './quotes.js';
 import { PRACTICE, TIME_ATTACK, TypingSession, pickRandom, pickWeak, rankWeakChars } from './game.js';
+import { LeftoverFilter } from './leftover.js';
 import { BEST_LIMIT, createStore } from './storage.js';
 
 const TIME_ATTACK_COUNT = 10;
@@ -18,8 +19,7 @@ const screens = {
 
 const inputs = [$('input-a'), $('input-b')];
 let active = inputs[0];
-// 入力を切り替えられなかったときだけ使う。この位置より後ろが今の問題の入力。
-let offset = 0;
+const leftover = new LeftoverFilter();
 let composing = false;
 let switchingFocus = false;
 
@@ -93,7 +93,7 @@ function startSession(mode) {
   session = new TypingSession(questions, mode);
 
   for (const input of inputs) input.value = '';
-  offset = 0;
+  leftover.reset();
   composing = false;
   setActive(inputs[0]);
   $('play-mode').textContent = mode === PRACTICE ? '苦手練習' : 'タイムアタック';
@@ -145,22 +145,25 @@ function setHint(text, kind = '') {
   hint.className = `hint ${kind}`.trim();
 }
 
-function handleInput() {
+function handleInput(event) {
   if (!session || session.finished) return;
-  if (offset > 0 && !composing) tidyInput();
-  const { judge, advanced, finished } = session.input(active.value.slice(offset), performance.now());
+  const busy = composing || Boolean(event.isComposing);
+  const text = leftover.extract(session.current.reading, active.value);
+  // 変換中に値を書き換えると入力が乱れるため、前の問題の残りは変換していないときだけ入力欄から消す。
+  if (leftover.leftover && !busy && event.type === 'input') {
+    active.value = text;
+    leftover.cleared();
+  }
+  const { judge, advanced, finished } = session.input(text, performance.now());
   if (finished) finishSession();
-  else if (advanced) nextQuestion();
+  else if (advanced) nextQuestion(busy);
   else renderJudge(judge);
 }
 
-function tidyInput() {
-  active.value = active.value.slice(offset);
-  offset = 0;
-}
-
 // 変換途中の値を消すと iOS で入力が乱れることがあるため、もう一方の入力欄にフォーカスを移して次の問題へ進む。
-function nextQuestion() {
+// キーボードが変換中の文字を新しい入力欄に送り直しても、LeftoverFilter が今の問題の入力から外す。
+function nextQuestion(busy) {
+  const finishedValue = active.value;
   const next = inputs.find((input) => input !== active);
   next.value = '';
   switchingFocus = true;
@@ -168,13 +171,13 @@ function nextQuestion() {
   switchingFocus = false;
   if (document.activeElement === next) {
     setActive(next);
-    offset = 0;
     composing = false;
-  } else if (composing) {
-    offset = active.value.length;
+    leftover.nextQuestion(finishedValue, next.value);
+  } else if (busy) {
+    leftover.nextQuestion(finishedValue, finishedValue);
   } else {
     active.value = '';
-    offset = 0;
+    leftover.nextQuestion(finishedValue);
   }
   renderQuestion();
 }
@@ -200,6 +203,7 @@ function leavePlay() {
   active.blur();
   switchingFocus = false;
   for (const input of inputs) input.value = '';
+  leftover.reset();
 }
 
 function quitSession() {
@@ -305,10 +309,10 @@ for (const input of inputs) {
   input.addEventListener('compositionend', (event) => {
     if (event.target !== active) return;
     composing = false;
-    handleInput();
+    handleInput(event);
   });
   input.addEventListener('input', (event) => {
-    if (event.target === active) handleInput();
+    if (event.target === active) handleInput(event);
   });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing) event.preventDefault();

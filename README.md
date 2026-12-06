@@ -42,6 +42,7 @@ npm test    # 判定ロジックと名言データのテスト
 - `site/`: 公開するファイル一式
   - `js/kana.js`: フリックのキー配列と文字の正規化
   - `js/judge.js`: 入力の判定
+  - `js/leftover.js`: 前の問題で打った文字が次の問題の入力に残ったときの処理
   - `js/game.js`: 出題と集計
   - `js/storage.js`: 記録の保存
   - `js/quotes.js`: 名言データ
