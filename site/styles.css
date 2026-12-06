@@ -304,13 +304,7 @@ a {
   background: transparent;
   color: transparent;
   caret-color: transparent;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.typing-input.is-active {
   z-index: 2;
-  pointer-events: auto;
 }
 
 body.compact .quote-text {

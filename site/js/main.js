@@ -17,11 +17,8 @@ const screens = {
   weak: $('screen-weak'),
 };
 
-const inputs = [$('input-a'), $('input-b')];
-let active = inputs[0];
+const input = $('typing-input');
 const leftover = new LeftoverFilter();
-let composing = false;
-let switchingFocus = false;
 
 let session = null;
 let lastMode = TIME_ATTACK;
@@ -74,15 +71,6 @@ function renderHome() {
 
 // ---- プレイ ----
 
-function setActive(input) {
-  active = input;
-  for (const item of inputs) {
-    const on = item === input;
-    item.classList.toggle('is-active', on);
-    item.tabIndex = on ? 0 : -1;
-  }
-}
-
 function startSession(mode) {
   lastMode = mode;
   const { charStats } = store.load();
@@ -92,16 +80,14 @@ function startSession(mode) {
     mode === PRACTICE ? new Set(rankWeakChars(charStats, WEAK_HIGHLIGHT_COUNT).map((item) => item.char)) : new Set();
   session = new TypingSession(questions, mode);
 
-  for (const input of inputs) input.value = '';
+  input.value = '';
   leftover.reset();
-  composing = false;
-  setActive(inputs[0]);
   $('play-mode').textContent = mode === PRACTICE ? '苦手練習' : 'タイムアタック';
   show('play');
   syncViewport();
   renderQuestion();
   // iOS ではタップの処理の中で同期的にフォーカスしないとキーボードが出ない。
-  active.focus({ preventScroll: true });
+  input.focus({ preventScroll: true });
   startTimer();
 }
 
@@ -145,41 +131,22 @@ function setHint(text, kind = '') {
   hint.className = `hint ${kind}`.trim();
 }
 
-function handleInput(event) {
+function handleInput() {
   if (!session || session.finished) return;
-  const busy = composing || Boolean(event.isComposing);
-  const text = leftover.extract(session.current.reading, active.value);
-  // 変換中に値を書き換えると入力が乱れるため、前の問題の残りは変換していないときだけ入力欄から消す。
-  if (leftover.leftover && !busy && event.type === 'input') {
-    active.value = text;
-    leftover.cleared();
-  }
+  const text = leftover.extract(input.value);
   const { judge, advanced, finished } = session.input(text, performance.now());
   if (finished) finishSession();
-  else if (advanced) nextQuestion(busy);
+  else if (advanced) nextQuestion();
   else renderJudge(judge);
 }
 
-// 変換途中の値を消すと iOS で入力が乱れることがあるため、もう一方の入力欄にフォーカスを移して次の問題へ進む。
-// キーボードが変換中の文字を新しい入力欄に送り直しても、LeftoverFilter が今の問題の入力から外す。
-function nextQuestion(busy) {
-  const finishedValue = active.value;
-  const next = inputs.find((input) => input !== active);
-  next.value = '';
-  switchingFocus = true;
-  next.focus({ preventScroll: true });
-  switchingFocus = false;
-  if (document.activeElement === next) {
-    setActive(next);
-    composing = false;
-    leftover.nextQuestion(finishedValue, next.value);
-  } else if (busy) {
-    leftover.nextQuestion(finishedValue, finishedValue);
-  } else {
-    active.value = '';
-    leftover.nextQuestion(finishedValue);
-  }
+function nextQuestion() {
+  leftover.nextQuestion(input.value);
   renderQuestion();
+}
+
+function moveCaretToEnd() {
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function startTimer() {
@@ -199,10 +166,8 @@ function updateTime() {
 
 function leavePlay() {
   stopTimer();
-  switchingFocus = true;
-  active.blur();
-  switchingFocus = false;
-  for (const input of inputs) input.value = '';
+  input.blur();
+  input.value = '';
   leftover.reset();
 }
 
@@ -302,28 +267,19 @@ function syncViewport() {
 
 // ---- イベント ----
 
-for (const input of inputs) {
-  input.addEventListener('compositionstart', (event) => {
-    if (event.target === active) composing = true;
-  });
-  input.addEventListener('compositionend', (event) => {
-    if (event.target !== active) return;
-    composing = false;
-    handleInput(event);
-  });
-  input.addEventListener('input', (event) => {
-    if (event.target === active) handleInput(event);
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
-  });
-  input.addEventListener('blur', (event) => {
-    if (event.target === active && !switchingFocus && session) setHint('画面をタップすると入力を再開できます', 'info');
-  });
-  input.addEventListener('focus', (event) => {
-    if (event.target === active && session) renderJudge(session.lastJudge);
-  });
-}
+input.addEventListener('compositionend', handleInput);
+input.addEventListener('input', handleInput);
+input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) event.preventDefault();
+});
+input.addEventListener('blur', () => {
+  if (session) setHint('画面をタップすると入力を再開できます', 'info');
+});
+input.addEventListener('focus', () => {
+  moveCaretToEnd();
+  if (session) renderJudge(session.lastJudge);
+});
+input.addEventListener('click', moveCaretToEnd);
 
 $('btn-time-attack').addEventListener('click', () => startSession(TIME_ATTACK));
 $('btn-practice').addEventListener('click', () => startSession(PRACTICE));
