@@ -3,10 +3,23 @@ import { test } from 'node:test';
 import { isReadingChar } from '../site/js/kana.js';
 import { QUOTES } from '../site/js/quotes.js';
 
-test('名言データは日本と海外が20件ずつで、idが重ならない', () => {
-  assert.equal(QUOTES.filter((q) => q.region === 'japan').length, 20);
-  assert.equal(QUOTES.filter((q) => q.region === 'world').length, 20);
+// 没後70年に満たない人や存命の人（現代の人）かどうか。生没年不詳の古い人物は含まない。
+function isModern(quote) {
+  return quote.born !== null && (quote.died === null || quote.died > 1955);
+}
+
+test('名言データは日本と海外が50件ずつで、idが重ならない', () => {
+  assert.equal(QUOTES.filter((q) => q.region === 'japan').length, 50);
+  assert.equal(QUOTES.filter((q) => q.region === 'world').length, 50);
   assert.equal(new Set(QUOTES.map((q) => q.id)).size, QUOTES.length);
+});
+
+test('名言データには昔の人と現代の人の両方が入っている', () => {
+  for (const region of ['japan', 'world']) {
+    const quotes = QUOTES.filter((q) => q.region === region);
+    assert.ok(quotes.some(isModern), `${region} に現代の人がいない`);
+    assert.ok(quotes.some((q) => !isModern(q)), `${region} に昔の人がいない`);
+  }
 });
 
 for (const quote of QUOTES) {
@@ -19,8 +32,14 @@ for (const quote of QUOTES) {
     const length = [...quote.reading].length;
     assert.ok(length >= 10 && length <= 40, `読みの長さ ${length}`);
     if (quote.region === 'world') assert.ok(quote.original?.trim(), '海外の名言には原文が必要');
-    // 没後70年以上たっていること（生没年不詳の古い人物は lifespan で表す）。
-    if (quote.died === null) assert.ok(quote.lifespan);
-    else assert.ok(Number.isInteger(quote.died) && quote.died <= 1955);
+    // 存命の人や生没年不詳の人は lifespan で表す。
+    assert.ok(quote.born === null || Number.isInteger(quote.born));
+    if (quote.died === null) assert.ok(quote.lifespan, '没年がないときは lifespan が必要');
+    else assert.ok(Number.isInteger(quote.died));
+    // 現代の人の言葉は短い一文に限り、いつの言葉か分かる出典を付ける。
+    if (isModern(quote)) {
+      assert.match(quote.source, /\d{4}年/, '現代の人の名言には年の入った出典が必要');
+      assert.ok([...quote.text].length <= 45, '現代の人の名言は短い一文にする');
+    }
   });
 }
