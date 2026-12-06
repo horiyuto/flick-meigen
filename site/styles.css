@@ -307,6 +307,323 @@ a {
   z-index: 2;
 }
 
+/* 名言の壁: 奥から迫る壁を perspective で見せる */
+.play:not(.wall-mode) .stage {
+  display: none;
+}
+
+.wall-mode .play-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.wall-mode .play-body > :not(.stage, .typing-input) {
+  flex: none;
+}
+
+.wall-mode .author,
+.wall-mode .quote-text {
+  display: none;
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 150px;
+  max-height: 380px;
+  margin: -12px -14px 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #3b0764 0%, #7e22ce 38%, #f97316 100%);
+  /* main.js の STAGE_PERSPECTIVE と同じ値にする */
+  perspective: 450px;
+  perspective-origin: 50% 28%;
+}
+
+.floor {
+  position: absolute;
+  left: -60%;
+  right: -60%;
+  bottom: 0;
+  height: 160%;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.28) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.28) 2px, transparent 2px);
+  background-size: 48px 48px;
+  background-position: center bottom;
+  transform-origin: 50% 100%;
+  transform: rotateX(72deg);
+}
+
+.monster {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  height: min(48%, 120px);
+  aspect-ratio: 1 / 1;
+  transform: translateX(-50%);
+}
+
+.monster svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: monster-bob 2.4s ease-in-out infinite;
+}
+
+.monster.appear {
+  animation: monster-appear 0.5s ease-out both;
+}
+
+.monster.defeated {
+  animation: monster-defeated 0.6s ease-in forwards;
+}
+
+@keyframes monster-bob {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes monster-appear {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-24px) scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes monster-defeated {
+  30% {
+    opacity: 1;
+    transform: translateX(-50%) rotate(-12deg) scale(1.08);
+    filter: brightness(2);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(18px) rotate(24deg) scale(0.5);
+    filter: brightness(2);
+  }
+}
+
+.wall,
+.shatter {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  bottom: 8px;
+}
+
+.wall {
+  padding: 10px 12px 8px;
+  border: 3px solid #7c2d12;
+  border-radius: 8px;
+  background-color: #fde9c8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24'%3E%3Cpath d='M0 .5H48M0 12.5H48M.5 0V12M24.5 12V24' stroke='%23e7b98a' fill='none'/%3E%3C/svg%3E");
+  box-shadow: 0 6px 0 #9a3412, 0 10px 18px rgba(0, 0, 0, 0.35);
+  color: #431407;
+  transition: opacity 0.3s;
+}
+
+.wall.waiting {
+  opacity: 0;
+  transition: none;
+}
+
+.wall.danger {
+  border-color: var(--miss);
+  box-shadow: 0 6px 0 #7f1d1d, 0 0 0 4px rgba(254, 202, 202, 0.9), 0 0 24px 6px rgba(239, 68, 68, 0.75);
+}
+
+.wall-text {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.wall-author {
+  margin: 4px 0 0;
+  text-align: right;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #9a3412;
+}
+
+.shatter {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.shatter:empty {
+  display: none;
+}
+
+.wall.shard {
+  inset: 0;
+  margin: 0;
+  box-shadow: none;
+  animation: shard-fly 0.8s cubic-bezier(0.3, 0.6, 0.6, 1) forwards;
+}
+
+@keyframes shard-fly {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1.15);
+  }
+}
+
+.stage-message {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 34%;
+  margin: 0;
+  z-index: 3;
+  text-align: center;
+  font-size: 1.7rem;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 2px 0 #7c2d12, 0 0 12px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage-message.show {
+  animation: message-pop 0.9s ease-out forwards;
+}
+
+.stage-message.small {
+  top: auto;
+  bottom: 10px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(30, 10, 50, 0.7);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-shadow: none;
+  animation: message-fade 1.8s ease-out forwards;
+}
+
+.stage-message.stay {
+  animation: message-stay 0.4s ease-out forwards;
+}
+
+@keyframes message-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  45% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes message-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+}
+
+@keyframes message-stay {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.stage.crashed::after,
+.stage.cleared::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.stage.crashed::after {
+  background: rgba(220, 38, 38, 0.45);
+  animation: crash-flash 0.6s ease-out forwards;
+}
+
+.stage.cleared::after {
+  background: radial-gradient(circle at 50% 40%, rgba(253, 224, 71, 0.85), rgba(253, 224, 71, 0) 70%);
+  animation: message-stay 0.6s ease-out forwards;
+}
+
+@keyframes crash-flash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monster svg {
+    animation: none;
+  }
+
+  .wall.shard {
+    animation-duration: 0.4s;
+  }
+}
+
+body.compact .stage {
+  min-height: 112px;
+}
+
+body.compact .monster {
+  height: min(44%, 84px);
+}
+
+body.compact .wall {
+  padding: 6px 10px;
+}
+
+body.compact .wall-text {
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+body.compact .wall-author {
+  margin-top: 2px;
+  font-size: 0.72rem;
+}
+
 body.compact .quote-text {
   font-size: 1.05rem;
   margin-bottom: 6px;
@@ -329,11 +646,24 @@ body.compact .typed-line {
   min-height: 1em;
 }
 
+.summary {
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+
+.summary:empty {
+  display: none;
+}
+
 .stats {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   margin: 0;
+}
+
+.stats .wide {
+  grid-column: 1 / -1;
 }
 
 .stats div {
@@ -399,6 +729,13 @@ body.compact .typed-line {
 .quote-list .q-note {
   margin: 4px 0 0;
   font-size: 0.9rem;
+}
+
+.quote-list .q-tag {
+  margin: 0;
+  color: var(--miss);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 /* 苦手な文字 */

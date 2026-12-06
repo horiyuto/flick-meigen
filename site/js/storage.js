@@ -14,13 +14,23 @@ function emptyData() {
   return { best: [], charStats: {} };
 }
 
+// 名言の壁の記録だけを残す（以前のタイムアタックの記録は比べられないので読まない）。
+function isWallRecord(record) {
+  return Number.isFinite(record?.defeated) && Number.isFinite(record?.timeMs);
+}
+
+// たくさん倒した順。同じ数なら速い順。
+export function compareBest(a, b) {
+  return b.defeated - a.defeated || a.timeMs - b.timeMs;
+}
+
 export function createStore(backend = browserStorage()) {
   function load() {
     try {
       const data = JSON.parse(backend?.getItem(STORAGE_KEY) ?? 'null');
       if (!data || typeof data !== 'object') return emptyData();
       return {
-        best: Array.isArray(data.best) ? data.best : [],
+        best: Array.isArray(data.best) ? data.best.filter(isWallRecord) : [],
         charStats: data.charStats && typeof data.charStats === 'object' ? data.charStats : {},
       };
     } catch {
@@ -39,10 +49,10 @@ export function createStore(backend = browserStorage()) {
   return {
     load,
 
-    // 速い順に上位だけ残す。今回の記録の順位（0始まり）を返し、圏外なら -1。
+    // 上位だけ残す。今回の記録の順位（0始まり）を返し、圏外なら -1。
     addBest(record) {
       const data = load();
-      const best = [...data.best, record].sort((a, b) => a.timeMs - b.timeMs).slice(0, BEST_LIMIT);
+      const best = [...data.best, record].sort(compareBest).slice(0, BEST_LIMIT);
       save({ ...data, best });
       return best.indexOf(record);
     },

@@ -25,7 +25,7 @@
         </header>
 
         <div class="menu">
-          <button type="button" id="btn-time-attack" class="primary">10問タイムアタック</button>
+          <button type="button" id="btn-wall" class="primary">名言の壁に挑む（10体）</button>
           <button type="button" id="btn-practice">苦手な文字を練習（5問）</button>
           <button type="button" id="btn-weak">苦手な文字を見る</button>
         </div>
@@ -39,12 +39,15 @@
         <details class="card how-to">
           <summary>遊び方</summary>
           <ul>
+            <li>モンスターが名言の壁を放ってきます。壁が手前に来る前に読みを打ち切ると、壁を打ち破ってモンスターを倒せます。</li>
+            <li>壁に追いつかれたら、そこで終わりです。10体倒すとクリアです。</li>
+            <li>壁の速さはずっと同じです。長い名言ほど、壁はゆっくり迫ってきます。</li>
             <li>名言の読みを<strong>ひらがなのまま</strong>入力します。漢字に変換しないでください。</li>
             <li>句読点（、。）は打たなくて大丈夫です。</li>
             <li>濁点や小さい文字は、いつもどおり「゛」や「小」のキーで変えてください。変える途中はミスになりません。</li>
             <li>間違えた文字は赤くなります。消して打ち直してください。</li>
-            <li>1問打ち終えると、確定しなくても次の問題に進みます。</li>
-            <li>タイムは最初の1文字を打った時から計ります。</li>
+            <li>1体倒すと、確定しなくても次のモンスターに進みます。前の名言で打った文字は消さなくて大丈夫です。</li>
+            <li>記録は倒した数が多い順、同じ数なら速い順です。タイムは最初の1文字を打った時から計ります。</li>
             <li>パソコンのローマ字入力でも遊べます。</li>
           </ul>
         </details>
@@ -64,6 +67,16 @@
           <button type="button" id="btn-quit" class="small">やめる</button>
         </header>
         <div id="play-body" class="play-body">
+          <div id="stage" class="stage">
+            <div class="floor" aria-hidden="true"></div>
+            <div id="monster" class="monster" role="img"></div>
+            <div id="wall" class="wall waiting">
+              <p id="wall-text" class="wall-text"></p>
+              <p id="wall-author" class="wall-author"></p>
+            </div>
+            <div id="shatter" class="shatter" aria-hidden="true"></div>
+            <p id="stage-message" class="stage-message" aria-live="polite"></p>
+          </div>
           <p id="play-author" class="author"></p>
           <p id="play-text" class="quote-text"></p>
           <p id="play-reading" class="reading" aria-label="読み"></p>
@@ -87,7 +100,9 @@
       <section id="screen-result" class="screen" hidden>
         <h2 id="result-title">結果</h2>
         <p id="result-rank" class="rank"></p>
+        <p id="result-summary" class="summary"></p>
         <dl class="stats">
+          <div id="stat-defeated" class="wide"><dt>倒したモンスター</dt><dd id="result-defeated"></dd></div>
           <div><dt>タイム</dt><dd id="result-time"></dd></div>
           <div><dt>正確さ</dt><dd id="result-accuracy"></dd></div>
           <div><dt>1分あたり</dt><dd id="result-cpm"></dd></div>
@@ -120,7 +135,7 @@
           </thead>
           <tbody id="weak-body"></tbody>
         </table>
-        <p id="weak-empty" class="muted">まだ記録がありません。タイムアタックで遊ぶと記録されます。</p>
+        <p id="weak-empty" class="muted">まだ記録がありません。名言の壁で遊ぶと記録されます。</p>
         <div class="menu">
           <button type="button" id="btn-weak-practice" class="primary">苦手な文字を練習（5問）</button>
           <button type="button" id="btn-weak-clear">記録を消す</button>
