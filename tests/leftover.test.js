@@ -3,44 +3,83 @@ import { test } from 'node:test';
 import { TypingSession } from '../site/js/game.js';
 import { LeftoverFilter } from '../site/js/leftover.js';
 
-test('previous text re-sent by the keyboard is not counted as input', () => {
-  const session = new TypingSession([{ reading: 'がく' }, { reading: 'ゆめ' }]);
+test('repeated characters across question boundaries need no deletion or retyping', () => {
+  const session = new TypingSession([{ reading: 'それでいい' }, { reading: 'いち' }, { reading: 'ちから' }]);
   const filter = new LeftoverFilter();
   let now = 1000;
-  const type = (raw) => session.input(filter.extract(session.current.reading, raw), (now += 100));
+  const type = (raw) => {
+    const result = session.input(filter.extract(raw), (now += 100));
+    if (result.advanced) filter.nextQuestion(raw);
+    return result;
+  };
 
-  type('か');
-  type('が');
-  assert.equal(type('がく').advanced, true);
-  filter.nextQuestion('がく');
+  assert.equal(type('それでいい').advanced, true);
+  // compositionend と後続の input が同じ値を通知しても、次問の文字には数えない。
+  assert.equal(type('それでいい').judge.typed, '');
+  assert.equal(type('それでいい').judge.typed, '');
+  assert.equal(type('それでいいい').judge.typed, 'い');
+  assert.equal(type('それでいいいち').advanced, true);
+  assert.equal(type('それでいいいち').judge.typed, '');
+  assert.equal(type('それでいいいちち').judge.typed, 'ち');
+  type('それでいいいちちか');
 
-  type('がくゆ');
-  const last = type('がくゆめ');
+  const last = type('それでいいいちちから');
   assert.equal(last.finished, true);
   assert.equal(session.misses, 0);
+  assert.equal(session.result().typedChars, 10);
+  assert.equal(session.result().accuracy, 1);
 });
 
-test('only the tail of the previous text is stripped', () => {
+test('a completed question that is also the next reading prefix stays consumed', () => {
   const filter = new LeftoverFilter();
   filter.nextQuestion('がく');
-  assert.equal(filter.extract('ゆめ', 'くゆ'), 'ゆ');
-  assert.equal(filter.leftover, 'く');
-  assert.equal(filter.extract('ゆめ', 'くゆめ'), 'ゆめ');
+  assert.equal(filter.extract('がく'), '');
+  assert.equal(filter.extract('がくが'), 'が');
+  assert.equal(filter.extract('がくがく'), 'がく');
+  assert.equal(filter.extract('がくがくしゅう'), 'がくしゅう');
 });
 
-test('leftover kept in the same input is skipped even after the user deletes part of it', () => {
+test('backspacing into completed text adjusts the boundary without dropping new input', () => {
   const filter = new LeftoverFilter();
-  filter.nextQuestion('がく', 'がく');
-  assert.equal(filter.extract('ゆめ', 'がくゆ'), 'ゆ');
-  assert.equal(filter.extract('ゆめ', 'が'), '');
-  assert.equal(filter.extract('ゆめ', 'がゆ'), 'ゆ');
-  assert.equal(filter.extract('ゆめ', 'ゆ'), 'ゆ');
+  filter.nextQuestion('がく');
+  assert.equal(filter.extract('がくゆ'), 'ゆ');
+  assert.equal(filter.extract('がく'), '');
+  assert.equal(filter.extract('が'), '');
+  assert.equal(filter.extract('がゆ'), 'ゆ');
+  assert.equal(filter.extract(''), '');
   assert.equal(filter.leftover, '');
+  assert.equal(filter.extract('ゆめ'), 'ゆめ');
 });
 
-test('correct input that matches the previous tail is kept', () => {
+test('normalization changes during an IME commit do not shift the boundary', () => {
   const filter = new LeftoverFilter();
-  filter.nextQuestion('がく');
-  assert.equal(filter.extract('くも', 'く'), 'く');
-  assert.equal(filter.extract('くも', 'くき'), 'くき');
+  filter.nextQuestion('ｶﾞｸ。 ');
+  assert.equal(filter.extract('がく'), '');
+  assert.equal(filter.extract('カ\u3099ク、カ'), 'か');
+  assert.equal(filter.extract('ガク、ガ'), 'が');
+});
+
+test('dakuten and small kana stay pending and real mistakes remain mistakes after advancing', () => {
+  const session = new TypingSession([{ reading: 'いきる' }, { reading: 'がっき' }]);
+  const filter = new LeftoverFilter();
+  let now = 1000;
+  const type = (raw) => session.input(filter.extract(raw), (now += 100));
+  assert.equal(type('いきる').advanced, true);
+  filter.nextQuestion('いきる');
+
+  assert.equal(type('いきるか').judge.pendingIndex, 0);
+  assert.equal(type('いきるがつ').judge.pendingIndex, 1);
+  assert.equal(type('いきるがっ').judge.correctCount, 2);
+  assert.equal(session.misses, 0);
+  assert.equal(type('いきるがっる').judge.missIndex, 2);
+  assert.equal(session.misses, 1);
+  type('いきるがっ');
+  assert.equal(type('いきるがっき').finished, true);
+});
+
+test('a new session does not strip text from the previous session', () => {
+  const filter = new LeftoverFilter();
+  filter.nextQuestion('それでいい');
+  filter.reset();
+  assert.equal(filter.extract('それでいい'), 'それでいい');
 });
