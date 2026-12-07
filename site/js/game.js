@@ -1,8 +1,18 @@
 // 出題、タイマー、ミスの記録、結果の計算。
 import { judge } from './judge.js';
 
-export const TIME_ATTACK = 'time-attack';
+export const WALL = 'wall';
 export const PRACTICE = 'practice';
+
+// 名言の壁が手前まで来るまでの時間。読みが長いほど長くなるが、進んでも速くはならない。
+export const WALL_BASE_MS = 6000;
+export const WALL_MS_PER_CHAR = 1400;
+// モンスターが現れてから壁が動き出すまでの間。
+export const WALL_DELAY_MS = 1000;
+
+export function wallLimitMs(reading) {
+  return WALL_BASE_MS + reading.length * WALL_MS_PER_CHAR;
+}
 
 export function shuffle(items, rng = Math.random) {
   const result = [...items];
@@ -45,12 +55,14 @@ export function pickWeak(quotes, charStats, count, rng = Math.random) {
 }
 
 export class TypingSession {
-  constructor(questions, mode = TIME_ATTACK) {
+  constructor(questions, mode = PRACTICE, { now = 0 } = {}) {
     this.questions = questions;
     this.mode = mode;
     this.index = 0;
     this.startedAt = null;
     this.finishedAt = null;
+    this.failed = false;
+    this.wallStartedAt = now + WALL_DELAY_MS;
     this.misses = 0;
     this.typedChars = 0;
     this.charStats = {};
@@ -77,9 +89,25 @@ export class TypingSession {
     return this.charStats[ch];
   }
 
+  // 今の壁がどこまで迫っているか（0 = 奥、1 = 手前に着いた）。苦手練習には壁がない。
+  wallProgress(now) {
+    if (this.mode !== WALL || !this.current) return 0;
+    return Math.min(1, Math.max(0, (now - this.wallStartedAt) / wallLimitMs(this.current.reading)));
+  }
+
+  // 壁が手前に着いていたら、そこで終わりにする。終わったときだけ true を返す。
+  checkWall(now) {
+    if (this.finished || this.wallProgress(now) < 1) return false;
+    this.failed = true;
+    this.finishedAt = now;
+    return true;
+  }
+
   input(rawInput, now) {
     const quote = this.current;
-    if (!quote || this.finished) return { judge: this.lastJudge, advanced: false, finished: this.finished };
+    if (!quote || this.finished || this.checkWall(now)) {
+      return { judge: this.lastJudge, advanced: false, finished: this.finished };
+    }
 
     const result = judge(quote.reading, rawInput);
     if (this.startedAt === null && result.typed.length > 0) this.startedAt = now;
@@ -104,6 +132,7 @@ export class TypingSession {
     if (!result.complete) return { judge: result, advanced: false, finished: false };
 
     this.index += 1;
+    this.wallStartedAt = now + WALL_DELAY_MS;
     if (this.index >= this.questions.length) this.finishedAt = now;
     this.resetQuestion();
     return { judge: result, advanced: true, finished: this.finished };
@@ -119,6 +148,10 @@ export class TypingSession {
     const attempts = this.typedChars + this.misses;
     return {
       mode: this.mode,
+      defeated: this.index,
+      total: this.questions.length,
+      failed: this.failed,
+      failedQuote: this.failed ? this.current : null,
       timeMs,
       typedChars: this.typedChars,
       misses: this.misses,

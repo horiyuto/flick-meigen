@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pickWeak, rankWeakChars, TypingSession } from '../site/js/game.js';
+import { PRACTICE, pickWeak, rankWeakChars, TypingSession, WALL, WALL_DELAY_MS, wallLimitMs } from '../site/js/game.js';
+import { shardPolygons } from '../site/js/shatter.js';
 import { createStore } from '../site/js/storage.js';
 
 const quotes = [
@@ -85,14 +86,25 @@ test('pickWeak picks only weak-char quotes when there are enough of them', () =>
   assert.ok(picked.every((q) => q.id.startsWith('weak')));
 });
 
-test('store keeps the fastest records and merges char stats', () => {
+test('store ranks wall records by defeated count, then time, and merges char stats', () => {
   const memory = new Map();
   const backend = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const store = createStore(backend);
-  for (const timeMs of [5000, 3000, 7000, 1000, 9000, 4000]) store.addBest({ timeMs });
-  assert.deepEqual(store.load().best.map((r) => r.timeMs), [1000, 3000, 4000, 5000, 7000]);
-  assert.equal(store.addBest({ timeMs: 2000 }), 1);
-  assert.equal(store.addBest({ timeMs: 99999 }), -1);
+  const records = [
+    { defeated: 3, timeMs: 5000 },
+    { defeated: 10, timeMs: 90000 },
+    { defeated: 3, timeMs: 4000 },
+    { defeated: 10, timeMs: 80000 },
+    { defeated: 1, timeMs: 1000 },
+    { defeated: 5, timeMs: 30000 },
+  ];
+  for (const record of records) store.addBest(record);
+  assert.deepEqual(
+    store.load().best.map((r) => `${r.defeated}:${r.timeMs}`),
+    ['10:80000', '10:90000', '5:30000', '3:4000', '3:5000'],
+  );
+  assert.equal(store.addBest({ defeated: 10, timeMs: 85000 }), 1);
+  assert.equal(store.addBest({ defeated: 1, timeMs: 500 }), -1);
 
   store.mergeCharStats({ が: { seen: 1, miss: 2 } });
   store.mergeCharStats({ が: { seen: 3, miss: 0 } });
@@ -100,6 +112,73 @@ test('store keeps the fastest records and merges char stats', () => {
   store.clearCharStats();
   assert.deepEqual(store.load().charStats, {});
   assert.equal(store.load().best.length, 5);
+});
+
+test('store drops old time attack records', () => {
+  const memory = new Map([
+    ['flick-meigen:v1', JSON.stringify({ best: [{ timeMs: 1000 }, { defeated: 2, timeMs: 9000 }], charStats: {} })],
+  ]);
+  const store = createStore({ getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) });
+  assert.deepEqual(store.load().best, [{ defeated: 2, timeMs: 9000 }]);
+});
+
+test('the wall reaches the player after its time limit and ends the run', () => {
+  const session = new TypingSession(quotes, WALL, { now: 0 });
+  const limit = wallLimitMs('がく');
+  assert.equal(session.wallProgress(WALL_DELAY_MS), 0);
+  assert.equal(session.wallProgress(WALL_DELAY_MS + limit / 2), 0.5);
+  assert.equal(session.checkWall(WALL_DELAY_MS + limit - 1), false);
+
+  const late = session.input('がく', WALL_DELAY_MS + limit);
+  assert.equal(late.advanced, false);
+  assert.equal(session.failed, true);
+  assert.equal(session.finished, true);
+  const result = session.result();
+  assert.equal(result.defeated, 0);
+  assert.equal(result.failedQuote.id, 'a');
+  assert.deepEqual(result.quotes, []);
+});
+
+test('breaking a wall gives the next wall a fresh delay', () => {
+  const session = new TypingSession(quotes, WALL, { now: 0 });
+  session.input('がく', 5000);
+  assert.equal(session.index, 1);
+  assert.equal(session.wallStartedAt, 5000 + WALL_DELAY_MS);
+  assert.equal(session.wallProgress(5000 + WALL_DELAY_MS), 0);
+
+  session.input('ゆめ', 5000 + WALL_DELAY_MS + 100);
+  const result = session.result();
+  assert.equal(result.failed, false);
+  assert.equal(result.defeated, 2);
+  assert.equal(result.total, 2);
+  assert.equal(result.failedQuote, null);
+});
+
+test('practice has no wall', () => {
+  const session = new TypingSession(quotes, PRACTICE, { now: 0 });
+  assert.equal(session.wallProgress(10 ** 9), 0);
+  assert.equal(session.checkWall(10 ** 9), false);
+  session.input('がく', 10 ** 9);
+  assert.equal(session.index, 1);
+});
+
+test('wall shards cover the whole wall without overlapping', () => {
+  const triangleArea = ([[x1, y1], [x2, y2], [x3, y3]]) => ((x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)) / 2;
+  const sequences = [() => 0, () => 0.999, () => 0.5];
+  let toggle = 0;
+  sequences.push(() => (toggle++ % 2 ? 0 : 0.999));
+  for (const rng of sequences) {
+    const shards = shardPolygons(4, 3, rng);
+    assert.equal(shards.length, 24);
+    const areas = shards.map((shard) => triangleArea(shard.points));
+    const sign = Math.sign(areas[0]);
+    assert.ok(areas.every((area) => Math.sign(area) === sign));
+    const total = areas.reduce((sum, area) => sum + Math.abs(area), 0);
+    assert.ok(Math.abs(total - 10000) < 1e-6);
+    for (const { points } of shards) {
+      for (const [x, y] of points) assert.ok(x >= 0 && x <= 100 && y >= 0 && y <= 100);
+    }
+  }
 });
 
 test('store survives broken or missing storage', () => {
