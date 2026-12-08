@@ -122,6 +122,39 @@ button.small {
   font-size: 0.85rem;
 }
 
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.sound-setting {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: -4px 0 16px;
+}
+
+.sound-state {
+  display: inline-block;
+  min-width: 2.5em;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.8rem;
+}
+
+.sound-toggle[aria-checked='false'] .sound-state {
+  background: var(--muted);
+}
+
+.sound-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 button:focus-visible {
   outline: 3px solid #fdba74;
   outline-offset: 2px;

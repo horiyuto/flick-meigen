@@ -1,4 +1,4 @@
-// ベスト記録と苦手な文字の統計を localStorage に保存する。
+// ベスト記録と苦手な文字の統計、効果音のオン・オフを localStorage に保存する。
 const STORAGE_KEY = 'flick-meigen:v1';
 export const BEST_LIMIT = 5;
 
@@ -11,7 +11,7 @@ function browserStorage() {
 }
 
 function emptyData() {
-  return { best: [], charStats: {} };
+  return { best: [], charStats: {}, sound: true };
 }
 
 // 名言の壁の記録だけを残す（以前のタイムアタックの記録は比べられないので読まない）。
@@ -32,6 +32,8 @@ export function createStore(backend = browserStorage()) {
       return {
         best: Array.isArray(data.best) ? data.best.filter(isWallRecord) : [],
         charStats: data.charStats && typeof data.charStats === 'object' ? data.charStats : {},
+        // 保存されていなければ、音ありにする。
+        sound: data.sound !== false,
       };
     } catch {
       return emptyData();
@@ -70,6 +72,10 @@ export function createStore(backend = browserStorage()) {
 
     clearCharStats() {
       save({ ...load(), charStats: {} });
+    },
+
+    setSound(on) {
+      save({ ...load(), sound: on });
     },
   };
 }
