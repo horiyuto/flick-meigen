@@ -294,7 +294,7 @@ function clearAll() {
 
 // ---- 入力 ----
 
-function handleInput() {
+function handleInput(event) {
   if (!session || session.finished) return;
   const text = leftover.extract(input.value);
   const prevJudge = session.lastJudge;
@@ -304,7 +304,11 @@ function handleInput() {
     crash();
     return;
   }
-  sound.play(inputCue(prevJudge, judge, { advanced, newMiss: session.misses > prevMisses }));
+  sound.play(inputCue(prevJudge, judge, {
+    advanced,
+    newMiss: session.misses > prevMisses,
+    inputType: event.inputType,
+  }));
   if (advanced && session.mode === WALL) breakWall();
   if (finished) {
     if (session.mode === WALL) clearAll();

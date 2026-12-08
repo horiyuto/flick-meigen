@@ -9,12 +9,12 @@ function player(readings) {
   const session = new TypingSession(readings.map((reading) => ({ reading })));
   const filter = new LeftoverFilter();
   let now = 1000;
-  return (raw) => {
+  return (raw, inputType) => {
     const prevJudge = session.lastJudge;
     const prevMisses = session.misses;
     const { judge, advanced } = session.input(filter.extract(raw), (now += 100));
     if (advanced) filter.nextQuestion(raw);
-    return inputCue(prevJudge, judge, { advanced, newMiss: session.misses > prevMisses });
+    return inputCue(prevJudge, judge, { advanced, newMiss: session.misses > prevMisses, inputType });
   };
 }
 
@@ -57,6 +57,31 @@ test('a miss sounds once while it remains, and again when it is retyped wrong', 
   assert.equal(type(''), null);
   assert.equal(type('が'), TYPE);
   assert.equal(type('がく'), CLEAR);
+});
+
+test('deleting in the middle makes no sound while the same miss remains', () => {
+  for (const inputType of ['deleteContentBackward', 'deleteContentForward', 'deleteByCut']) {
+    const type = player(['がくもん']);
+    assert.equal(type('さくも'), MISS);
+    assert.equal(type('さも', inputType), null, inputType);
+    assert.equal(type('さも'), null);
+    assert.equal(type('さもん'), TYPE);
+  }
+});
+
+test('deleting a correct middle char makes no sound even when the remaining text becomes wrong', () => {
+  const type = player(['あいうえお']);
+  assert.equal(type('あいうえ'), TYPE);
+  assert.equal(type('あうえ', 'deleteContentBackward'), null);
+  assert.equal(type('あうえ'), null);
+});
+
+test('deleting an extra middle char still plays the clear sound when it completes the quote', () => {
+  const type = player(['がく', 'ゆめ']);
+  assert.equal(type('がさく'), MISS);
+  assert.equal(type('がく', 'deleteContentForward'), CLEAR);
+  assert.equal(type('がく'), null);
+  assert.equal(type('がくゆ'), TYPE);
 });
 
 test('a same-key char sounds as a miss when the next char shows it was wrong', () => {
