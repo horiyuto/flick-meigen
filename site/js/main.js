@@ -3,6 +3,7 @@ import { PRACTICE, WALL, TypingSession, pickRandom, pickWeak, rankWeakChars, shu
 import { LeftoverFilter } from './leftover.js';
 import { MONSTERS } from './monsters.js';
 import { shardPolygons } from './shatter.js';
+import { SoundPlayer, TYPE, inputCue } from './sound.js';
 import { BEST_LIMIT, createStore } from './storage.js';
 
 const WALL_COUNT = 10;
@@ -20,6 +21,7 @@ const END_PAUSE_MS = 1400;
 
 const $ = (id) => document.getElementById(id);
 const store = createStore();
+const sound = new SoundPlayer({ enabled: store.load().sound, onStatus: renderSound });
 
 const screens = {
   home: $('screen-home'),
@@ -115,10 +117,35 @@ function renderHome() {
   $('best-empty').hidden = best.length > 0;
 }
 
+function renderSound() {
+  const unsupported = sound.status === 'unsupported';
+  const button = $('btn-sound');
+  button.disabled = unsupported;
+  button.setAttribute('aria-checked', String(sound.enabled && !unsupported));
+  $('sound-state').textContent = unsupported ? '使えません' : sound.enabled ? 'オン' : 'オフ';
+  let note = '';
+  if (unsupported) note = 'このブラウザでは効果音を鳴らせません。ゲームはそのまま遊べます。';
+  else if (sound.enabled && sound.status === 'error') note = '効果音を鳴らせませんでした。ゲームはそのまま遊べます。';
+  const noteEl = $('sound-note');
+  noteEl.textContent = note;
+  noteEl.hidden = !note;
+}
+
+function toggleSound() {
+  const on = !sound.enabled;
+  sound.setEnabled(on);
+  store.setSound(on);
+  // オンにしたら、鳴ることが分かるように入力音を1回鳴らす。
+  if (on) sound.unlock().then(() => sound.play(TYPE));
+  renderSound();
+}
+
 // ---- プレイ ----
 
 function startSession(mode) {
   clearLater();
+  // スマホは操作の中でしか音を始められないので、開始のタップで準備する。
+  sound.unlock();
   lastMode = mode;
   const { charStats } = store.load();
   const questions = mode === PRACTICE ? pickWeak(QUOTES, charStats, PRACTICE_COUNT) : pickRandom(QUOTES, WALL_COUNT);
@@ -270,11 +297,14 @@ function clearAll() {
 function handleInput() {
   if (!session || session.finished) return;
   const text = leftover.extract(input.value);
+  const prevJudge = session.lastJudge;
+  const prevMisses = session.misses;
   const { judge, advanced, finished } = session.input(text, performance.now());
   if (session.failed) {
     crash();
     return;
   }
+  sound.play(inputCue(prevJudge, judge, { advanced, newMiss: session.misses > prevMisses }));
   if (advanced && session.mode === WALL) breakWall();
   if (finished) {
     if (session.mode === WALL) clearAll();
@@ -458,8 +488,13 @@ input.addEventListener('focus', () => {
   moveCaretToEnd();
   if (session && !session.finished) renderJudge(session.lastJudge);
 });
-input.addEventListener('click', moveCaretToEnd);
+input.addEventListener('click', () => {
+  moveCaretToEnd();
+  // 電話などで音が止まった後も、画面をタップすれば鳴らせるようにする。
+  sound.unlock();
+});
 
+$('btn-sound').addEventListener('click', toggleSound);
 $('btn-wall').addEventListener('click', () => startSession(WALL));
 $('btn-practice').addEventListener('click', () => startSession(PRACTICE));
 $('btn-weak').addEventListener('click', showWeak);
@@ -482,3 +517,4 @@ window.addEventListener('resize', syncViewport);
 
 syncViewport();
 renderHome();
+renderSound();

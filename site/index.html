@@ -30,6 +30,13 @@
           <button type="button" id="btn-weak">苦手な文字を見る</button>
         </div>
 
+        <div class="sound-setting">
+          <button type="button" id="btn-sound" class="small sound-toggle" role="switch" aria-checked="true">
+            効果音<span id="sound-state" class="sound-state" aria-hidden="true">オン</span>
+          </button>
+          <p id="sound-note" class="sound-note muted" aria-live="polite" hidden></p>
+        </div>
+
         <section class="card">
           <h2>ベスト記録</h2>
           <ol id="best-list" class="best-list"></ol>
@@ -47,6 +54,7 @@
             <li>濁点や小さい文字は、いつもどおり「゛」や「小」のキーで変えてください。変える途中はミスになりません。</li>
             <li>間違えた文字は赤くなります。消して打ち直してください。</li>
             <li>1体倒すと、確定しなくても次のモンスターに進みます。前の名言で打った文字は消さなくて大丈夫です。</li>
+            <li>打つと小さな「コッ」、壁を打ち破ると「キラリン」、ミスすると低い「ブブッ」という効果音が鳴ります。「効果音」ボタンでオン・オフできます。音が出ないときは、音量や消音モード（マナーモード）を確かめてください。</li>
             <li>記録は倒した数が多い順、同じ数なら速い順です。タイムは最初の1文字を打った時から計ります。</li>
             <li>パソコンのローマ字入力でも遊べます。</li>
           </ul>

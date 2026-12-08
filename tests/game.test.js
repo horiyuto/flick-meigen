@@ -184,7 +184,26 @@ test('wall shards cover the whole wall without overlapping', () => {
 test('store survives broken or missing storage', () => {
   const broken = { getItem: () => '{not json', setItem: () => { throw new Error('full'); } };
   const store = createStore(broken);
-  assert.deepEqual(store.load(), { best: [], charStats: {} });
+  assert.deepEqual(store.load(), { best: [], charStats: {}, sound: true });
   assert.doesNotThrow(() => store.addBest({ timeMs: 1 }));
-  assert.deepEqual(createStore(null).load(), { best: [], charStats: {} });
+  assert.doesNotThrow(() => store.setSound(false));
+  assert.deepEqual(createStore(null).load(), { best: [], charStats: {}, sound: true });
+});
+
+test('the sound setting is saved with existing records, which are kept', () => {
+  const saved = { best: [{ defeated: 2, timeMs: 9000 }], charStats: { が: { seen: 1, miss: 1 } } };
+  const memory = new Map([['flick-meigen:v1', JSON.stringify(saved)]]);
+  const store = createStore({ getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) });
+  assert.equal(store.load().sound, true);
+
+  store.setSound(false);
+  assert.deepEqual(store.load(), { ...saved, sound: false });
+  store.addBest({ defeated: 3, timeMs: 8000 });
+  store.mergeCharStats({ が: { seen: 1, miss: 0 } });
+  store.clearCharStats();
+  assert.equal(store.load().sound, false);
+  assert.equal(store.load().best.length, 2);
+
+  store.setSound(true);
+  assert.equal(store.load().sound, true);
 });
