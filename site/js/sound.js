@@ -11,8 +11,10 @@ function isWrong(judge) {
 
 // 入力の前と後の判定を比べて、鳴らす音を1つ選ぶ（鳴らさないときは null）。
 // newMiss は、この入力でミスの数が増えたかどうか。
-export function inputCue(prev, next, { advanced = false, newMiss = false } = {}) {
+export function inputCue(prev, next, { advanced = false, newMiss = false, inputType = '' } = {}) {
   if (advanced) return CLEAR;
+  // 途中の文字や選択範囲の削除は、文字列の前方一致だけでは見分けられない。
+  if (inputType.startsWith('delete')) return null;
   if (newMiss || (!isWrong(prev) && isWrong(next))) return MISS;
   // 同じ内容の通知（確定や重複したイベント）と、消しただけの入力では鳴らさない。
   if (next.typed === prev.typed || prev.typed.startsWith(next.typed)) return null;
