@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PRACTICE, pickWeak, rankWeakChars, TypingSession, WALL, WALL_DELAY_MS, wallLimitMs } from '../site/js/game.js';
+import { DAILY, dailyChallenge, PRACTICE, pickWeak, rankWeakChars, TypingSession, WALL, WALL_DELAY_MS, wallLimitMs } from '../site/js/game.js';
 import { shardPolygons } from '../site/js/shatter.js';
 import { createStore } from '../site/js/storage.js';
 
@@ -152,6 +152,33 @@ test('breaking a wall gives the next wall a fresh delay', () => {
   assert.equal(result.defeated, 2);
   assert.equal(result.total, 2);
   assert.equal(result.failedQuote, null);
+});
+
+test('daily questions are distinct and change at local midnight', () => {
+  const pool = Array.from({ length: 100 }, (_, i) => i);
+  const today = dailyChallenge(pool, new Date(2026, 11, 31));
+  assert.equal(new Set(today.questions).size, 3);
+  assert.deepEqual(dailyChallenge(pool, new Date(2026, 11, 31, 23, 59)), today);
+  assert.notDeepEqual(dailyChallenge(pool, new Date(2027, 0, 1)).questions, today.questions);
+});
+
+test('daily stars count only completed questions without mistakes before timeout', () => {
+  const session = new TypingSession([...quotes, quotes[0]], DAILY);
+  typeAll(session, ['か', 'がく', 'ね', '', 'ゆめ']);
+  assert.equal(session.checkWall(session.wallStartedAt + wallLimitMs('がく')), true);
+  assert.equal(session.result().perfect, 1);
+});
+
+test('daily best survives weaker attempts and resets the next day without changing wall records', () => {
+  const memory = new Map();
+  const store = createStore({ getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v) });
+  store.addBest({ defeated: 7, timeMs: 30000 });
+  store.saveDaily(1, 3);
+  store.saveDaily(1, 2);
+  assert.deepEqual(store.load().daily, { day: 1, stars: 3 });
+  store.saveDaily(2, 1);
+  assert.deepEqual(store.load().daily, { day: 2, stars: 1 });
+  assert.equal(store.load().best[0].defeated, 7);
 });
 
 test('practice has no wall', () => {

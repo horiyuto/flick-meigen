@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TypingSession } from '../site/js/game.js';
 import { LeftoverFilter } from '../site/js/leftover.js';
-import { CLEAR, MISS, SoundPlayer, TYPE, inputCue } from '../site/js/sound.js';
+import { CLEAR, MISS, SoundPlayer, TYPE, VICTORY, inputCue } from '../site/js/sound.js';
 
 // main.js の handleInput と同じ手順で、入力欄の値ごとに鳴る音を返す。
 function player(readings) {
@@ -146,7 +146,9 @@ test('no audio starts before a user action, and sounds play after unlocking', as
   sound.play(TYPE);
   sound.play(MISS);
   sound.play(CLEAR);
-  assert.equal(log.oscillators, 1 + 2 + 4);
+  sound.play(VICTORY);
+  assert.equal(log.oscillators, 1 + 2 + 4 + 6);
+  assert.equal(sound.status, 'ready');
 });
 
 test('turning sound off stops playback and does not start audio', async () => {

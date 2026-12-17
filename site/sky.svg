@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#221942"/><stop offset=".43" stop-color="#62439c"/>
+      <stop offset=".74" stop-color="#e88792"/><stop offset="1" stop-color="#ffce88"/>
+    </linearGradient>
+    <pattern id="dust" width="142" height="101" patternUnits="userSpaceOnUse" fill="#fff4d3">
+      <circle cx="16" cy="27" r="1.5"/><circle cx="94" cy="81" r="1.2"/>
+      <circle cx="127" cy="43" r="1"/><circle cx="58" cy="4" r="1"/>
+      <path d="M48 57l1.5 5 4.5 1-4.5 1.5-1.5 5-1.5-5L42 63l4.5-1z"/>
+    </pattern>
+    <path id="pine" d="M0 0l-12 36 6-3-15 28 10-4-18 29 25-6v18h8V80l25 6-18-29 10 4L6 33l6 3z"/>
+    <g id="roof">
+      <path d="M-37 0Q-15 0 0-17Q15 0 37 0L25 7H-25Z"/>
+      <path d="M-20 5H20V21H-20Z"/>
+      <path stroke="#ffc888" stroke-width="4" d="M-12 9v7M-4 9v7M4 9v7M12 9v7"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h640v400H0z"/>
+  <path fill="url(#dust)" d="M0 0h640v257H0z"/>
+  <g fill="#ffd3bc" opacity=".33">
+    <path d="M391 158h120q16-18 42-13 38-23 87-13v26zM0 184v-26q41-13 62 9 27-10 47 11z"/>
+    <path d="M0 210h214l-88-6H0zM433 196h207v-9z"/>
+  </g>
+  <path fill="#89558f" d="M0 245l67-40 109 75 65-36 42 26 105-83 103 90 85-65 64 35v153H0z"/>
+  <path fill="#f6bdba" d="M335 229l53-42 56 49-32-15 2 11-29-19-22 17 3-12z"/>
+  <path fill="#563c7e" d="M0 228l48 26 52-16 147 86 73-26 57 9 86-45 31 7 146-68v199H0z"/>
+  <g fill="#33275e">
+    <path d="M0 274l108 14 97 56 160 22 275-95v129H0z"/>
+    <g transform="translate(72 202)">
+      <path d="M-2 0L0-46 2 0M-16 50h32v45h-32z"/>
+      <use href="#roof"/><use href="#roof" transform="translate(0 26) scale(1.17)"/>
+      <use href="#roof" transform="translate(0 53) scale(1.38)"/>
+    </g>
+    <use href="#pine" x="590" y="206"/><use href="#pine" x="632" y="188"/>
+    <use href="#pine" x="529" y="254"/>
+  </g>
+  <g fill="#211c45">
+    <path d="M0 317l102 12 90 49 256-4 192-67v93H0z"/>
+    <use href="#pine" x="10" y="233"/><use href="#pine" x="46" y="245"/>
+    <use href="#pine" x="120" y="273"/><use href="#pine" x="620" y="238"/>
+    <use href="#pine" x="571" y="268"/>
+  </g>
+</svg>

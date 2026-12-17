@@ -29,12 +29,17 @@ export function createStore(backend = browserStorage()) {
     try {
       const data = JSON.parse(backend?.getItem(STORAGE_KEY) ?? 'null');
       if (!data || typeof data !== 'object') return emptyData();
-      return {
+      const result = {
         best: Array.isArray(data.best) ? data.best.filter(isWallRecord) : [],
         charStats: data.charStats && typeof data.charStats === 'object' ? data.charStats : {},
         // 保存されていなければ、音ありにする。
         sound: data.sound !== false,
       };
+      const daily = data.daily;
+      if (Number.isInteger(daily?.day) && Number.isInteger(daily.stars) && daily.stars >= 0 && daily.stars <= 3) {
+        result.daily = daily;
+      }
+      return result;
     } catch {
       return emptyData();
     }
@@ -50,6 +55,12 @@ export function createStore(backend = browserStorage()) {
 
   return {
     load,
+
+    saveDaily(day, stars) {
+      const data = load();
+      if (data.daily?.day === day && data.daily.stars >= stars) return;
+      save({ ...data, daily: { day, stars } });
+    },
 
     // 上位だけ残す。今回の記録の順位（0始まり）を返し、圏外なら -1。
     addBest(record) {

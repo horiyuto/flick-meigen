@@ -2,6 +2,7 @@
 import { judge } from './judge.js';
 
 export const WALL = 'wall';
+export const DAILY = 'daily';
 export const PRACTICE = 'practice';
 
 // 名言の壁が手前まで来るまでの時間。読みが長いほど長くなるが、進んでも速くはならない。
@@ -25,6 +26,17 @@ export function shuffle(items, rng = Math.random) {
 
 export function pickRandom(quotes, count, rng = Math.random) {
   return shuffle(quotes, rng).slice(0, count);
+}
+
+// 端末の現地日付で固定。日付をまたいでも開始時の組み合わせで採点する。
+export function dailyChallenge(quotes, date = new Date()) {
+  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  let seed = day;
+  const questions = pickRandom(quotes, 3, () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+  return { day, questions };
 }
 
 export function missRate({ seen = 0, miss = 0 }) {
@@ -64,6 +76,7 @@ export class TypingSession {
     this.failed = false;
     this.wallStartedAt = now + WALL_DELAY_MS;
     this.misses = 0;
+    this.perfect = 0;
     this.typedChars = 0;
     this.charStats = {};
     this.missedChars = {};
@@ -79,6 +92,7 @@ export class TypingSession {
   }
 
   resetQuestion() {
+    this.missesAtStart = this.misses;
     this.activeMissIndex = -1;
     this.maxCorrect = 0;
     this.lastJudge = judge(this.current?.reading ?? '', '');
@@ -91,7 +105,7 @@ export class TypingSession {
 
   // 今の壁がどこまで迫っているか（0 = 奥、1 = 手前に着いた）。苦手練習には壁がない。
   wallProgress(now) {
-    if (this.mode !== WALL || !this.current) return 0;
+    if (this.mode === PRACTICE || !this.current) return 0;
     return Math.min(1, Math.max(0, (now - this.wallStartedAt) / wallLimitMs(this.current.reading)));
   }
 
@@ -131,6 +145,7 @@ export class TypingSession {
 
     if (!result.complete) return { judge: result, advanced: false, finished: false };
 
+    if (this.misses === this.missesAtStart) this.perfect += 1;
     this.index += 1;
     this.wallStartedAt = now + WALL_DELAY_MS;
     if (this.index >= this.questions.length) this.finishedAt = now;
@@ -149,6 +164,7 @@ export class TypingSession {
     return {
       mode: this.mode,
       defeated: this.index,
+      perfect: this.perfect,
       total: this.questions.length,
       failed: this.failed,
       failedQuote: this.failed ? this.current : null,
