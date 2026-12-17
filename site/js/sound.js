@@ -4,6 +4,7 @@
 export const TYPE = 'type';
 export const MISS = 'miss';
 export const CLEAR = 'clear';
+export const VICTORY = 'victory';
 
 function isWrong(judge) {
   return judge.missIndex >= 0 || judge.overflow || judge.hasNonKana;
@@ -37,6 +38,11 @@ function tone(ctx, out, { type = 'sine', from, to = from, start, duration, volum
 }
 
 const SOUNDS = {
+  [VICTORY](ctx, out, t) {
+    [523, 659, 784, 1047, 1319, 1568].forEach((from, i) => {
+      tone(ctx, out, { from, start: t + i * 0.085, duration: 0.55, volume: 0.14 });
+    });
+  },
   // 小さく高い「コッ」。
   [TYPE](ctx, out, t) {
     tone(ctx, out, { type: 'triangle', from: 1320, to: 990, start: t, duration: 0.05, volume: 0.12 });

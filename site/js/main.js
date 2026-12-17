@@ -1,9 +1,9 @@
 import { QUOTES } from './quotes.js';
-import { PRACTICE, WALL, TypingSession, pickRandom, pickWeak, rankWeakChars, shuffle } from './game.js';
+import { DAILY, PRACTICE, WALL, TypingSession, dailyChallenge, pickRandom, pickWeak, rankWeakChars, shuffle, wallLimitMs } from './game.js';
 import { LeftoverFilter } from './leftover.js';
 import { MONSTERS } from './monsters.js';
 import { shardPolygons } from './shatter.js';
-import { SoundPlayer, TYPE, inputCue } from './sound.js';
+import { SoundPlayer, TYPE, VICTORY, inputCue } from './sound.js';
 import { BEST_LIMIT, createStore } from './storage.js';
 
 const WALL_COUNT = 10;
@@ -13,7 +13,7 @@ const WEAK_HIGHLIGHT_COUNT = 10;
 // styles.css の .stage の perspective と同じ値にする。
 const STAGE_PERSPECTIVE = 450;
 // 壁が最初に見える大きさ（手前に着いたときを 1 とする）。
-const WALL_FAR_SCALE = 0.4;
+const WALL_FAR_SCALE = 0.7;
 const DANGER_PROGRESS = 0.8;
 const MONSTER_SWAP_MS = 600;
 const SHATTER_MS = 900;
@@ -39,6 +39,7 @@ const leftover = new LeftoverFilter();
 
 let session = null;
 let lastMode = WALL;
+let challengeDay;
 let weakChars = new Set();
 let monsterOrder = MONSTERS;
 let frameId = null;
@@ -101,8 +102,15 @@ function defeatedLabel(record) {
   return record.defeated >= total ? `全${total}体撃破` : `${record.defeated}体撃破`;
 }
 
+function stars(count) {
+  return '★'.repeat(count) + '☆'.repeat(3 - count);
+}
+
 function renderHome() {
-  const { best } = store.load();
+  const { best, daily } = store.load();
+  const count = daily?.day === dailyChallenge(QUOTES).day ? daily.stars : 0;
+  $('daily-stars').textContent = stars(count);
+  $('daily-stars').setAttribute('aria-label', `今日の最高記録は星${count}個`);
   $('best-list').replaceChildren(
     ...best.map((record) => {
       const date = new Date(record.date);
@@ -148,7 +156,14 @@ function startSession(mode) {
   sound.unlock();
   lastMode = mode;
   const { charStats } = store.load();
-  const questions = mode === PRACTICE ? pickWeak(QUOTES, charStats, PRACTICE_COUNT) : pickRandom(QUOTES, WALL_COUNT);
+  let questions;
+  if (mode === DAILY) {
+    const challenge = dailyChallenge(QUOTES);
+    challengeDay = challenge.day;
+    questions = challenge.questions;
+  } else {
+    questions = mode === PRACTICE ? pickWeak(QUOTES, charStats, PRACTICE_COUNT) : pickRandom(QUOTES, WALL_COUNT);
+  }
   weakChars =
     mode === PRACTICE ? new Set(rankWeakChars(charStats, WEAK_HIGHLIGHT_COUNT).map((item) => item.char)) : new Set();
   monsterOrder = shuffle(MONSTERS);
@@ -157,13 +172,13 @@ function startSession(mode) {
   input.value = '';
   leftover.reset();
   shownTime = '';
-  $('play-mode').textContent = mode === PRACTICE ? '苦手練習' : '名言の壁';
-  screens.play.classList.toggle('wall-mode', mode === WALL);
+  $('play-mode').textContent = mode === DAILY ? '今日の3問' : mode === PRACTICE ? '苦手練習' : '名言の壁';
+  screens.play.classList.toggle('wall-mode', mode !== PRACTICE);
   resetStage();
   show('play');
   syncViewport();
   renderQuestion();
-  if (mode === WALL) summonMonster();
+  if (mode !== PRACTICE) summonMonster();
   // iOS ではタップの処理の中で同期的にフォーカスしないとキーボードが出ない。
   input.focus({ preventScroll: true });
   startLoop();
@@ -171,6 +186,7 @@ function startSession(mode) {
 
 function resetStage() {
   stage.classList.remove('crashed', 'cleared');
+  $('stage-message').textContent = '';
   wall.style.transition = '';
   wall.classList.add('waiting');
   wall.classList.remove('danger');
@@ -186,11 +202,11 @@ function renderQuestion() {
   $('wall-text').textContent = quote.text;
   $('wall-author').textContent = `― ${quote.author}`;
   renderJudge(session.lastJudge);
-  if (session.mode === WALL) renderWall(performance.now());
+  if (session.mode !== PRACTICE) renderWall(performance.now());
 }
 
-function renderJudge(result) {
-  const { reading } = session.current;
+function renderJudge(result, { reading } = session.current) {
+  $('char-progress').textContent = `${result.correctCount} / ${reading.length} 文字`;
   const nextIndex = result.missIndex < 0 && result.pendingIndex < 0 ? result.correctCount : -1;
   $('play-reading').replaceChildren(
     ...[...reading].map((ch, i) => {
@@ -206,10 +222,11 @@ function renderJudge(result) {
   const rest = result.typed.slice(result.correctCount);
   const wrong = result.missIndex >= 0 || result.overflow || result.hasNonKana;
   typed.replaceChildren(document.createTextNode(good), el('span', wrong ? 'wrong' : '', rest));
+  typed.scrollLeft = typed.scrollWidth;
 
   let hint = '';
-  if (result.hasNonKana) hint = 'ひらがなのまま入力してね（漢字やローマ字に変換しない）';
-  else if (result.missIndex >= 0) hint = '赤い文字から後ろを消して、打ち直してね';
+  if (result.hasNonKana) hint = '漢字に変換せず、ひらがなで入力してね';
+  else if (result.missIndex >= 0) hint = `赤い文字を消して「${reading[result.missIndex]}」から打ち直そう`;
   else if (result.overflow) hint = '余分な文字を消してね';
   setHint(hint);
   $('play-miss').textContent = `ミス ${session.misses}`;
@@ -242,6 +259,10 @@ function summonMonster() {
 // 遠くの壁を奥に置き、CSS の perspective で手前に迫ってくるように見せる。
 function renderWall(now) {
   const progress = session.wallProgress(now);
+  const seconds = Math.ceil((1 - progress) * wallLimitMs(session.current.reading) / 1000);
+  if ($('remaining').textContent !== String(seconds)) $('remaining').textContent = seconds;
+  $('gauge').style.transform = `scaleX(${1 - progress})`;
+  stage.classList.toggle('urgent', progress >= DANGER_PROGRESS);
   const scale = WALL_FAR_SCALE + (1 - WALL_FAR_SCALE) * progress;
   const z = STAGE_PERSPECTIVE * (1 - 1 / scale);
   wall.style.transform = `translateZ(${z.toFixed(1)}px)`;
@@ -269,12 +290,14 @@ function breakWall() {
   wall.classList.add('waiting');
   wall.classList.remove('danger');
   restartClass(monsterEl, 'defeated', ['appear']);
-  showMessage('撃破！');
+  showMessage(session.mode === DAILY ? `撃破！ ${stars(session.perfect)}` : '撃破！');
   later(() => shatter.replaceChildren(), SHATTER_MS);
 }
 
 function crash() {
   stopLoop();
+  clearLater();
+  renderWall(performance.now());
   updateTime(performance.now());
   wall.classList.remove('waiting');
   wall.style.transition = 'transform 0.25s ease-in';
@@ -288,7 +311,7 @@ function clearAll() {
   stopLoop();
   updateTime(performance.now());
   stage.classList.add('cleared');
-  showMessage(`全${session.questions.length}体 撃破！`, 'stay');
+  showMessage(session.mode === DAILY ? `クリア！ ${stars(session.perfect)}` : `全${session.questions.length}体 撃破！`, 'stay');
   later(finishSession, END_PAUSE_MS);
 }
 
@@ -298,21 +321,28 @@ function handleInput(event) {
   if (!session || session.finished) return;
   const text = leftover.extract(input.value);
   const prevJudge = session.lastJudge;
+  const question = session.current;
   const prevMisses = session.misses;
   const { judge, advanced, finished } = session.input(text, performance.now());
   if (session.failed) {
     crash();
     return;
   }
-  sound.play(inputCue(prevJudge, judge, {
+  const cue = inputCue(prevJudge, judge, {
     advanced,
     newMiss: session.misses > prevMisses,
     inputType: event.inputType,
-  }));
-  if (advanced && session.mode === WALL) breakWall();
+  });
+  sound.play(finished && session.mode !== PRACTICE ? VICTORY : cue);
+  if (advanced && session.mode !== PRACTICE) {
+    clearLater();
+    breakWall();
+  }
   if (finished) {
-    if (session.mode === WALL) clearAll();
-    else finishSession();
+    if (session.mode !== PRACTICE) {
+      renderJudge(judge, question);
+      clearAll();
+    } else finishSession();
   } else if (advanced) {
     nextQuestion();
   } else {
@@ -323,7 +353,7 @@ function handleInput(event) {
 function nextQuestion() {
   leftover.nextQuestion(input.value);
   renderQuestion();
-  if (session.mode === WALL) later(summonMonster, MONSTER_SWAP_MS);
+  if (session.mode !== PRACTICE) later(summonMonster, MONSTER_SWAP_MS);
 }
 
 function moveCaretToEnd() {
@@ -334,7 +364,7 @@ function tick() {
   frameId = requestAnimationFrame(tick);
   const now = performance.now();
   updateTime(now);
-  if (session?.mode === WALL && !session.finished) {
+  if (session && session.mode !== PRACTICE && !session.finished) {
     if (session.checkWall(now)) crash();
     else renderWall(now);
   }
@@ -383,6 +413,7 @@ function finishSession() {
   const result = session.result();
   store.mergeCharStats(session.charStats);
   let rank = -1;
+  if (session.mode === DAILY) store.saveDaily(challengeDay, result.perfect);
   if (session.mode === WALL && result.defeated > 0) {
     rank = store.addBest({
       defeated: result.defeated,
@@ -413,12 +444,13 @@ function quoteItem(quote, escaped = false) {
 }
 
 function renderResult(result, rank) {
-  const isWall = result.mode === WALL;
-  $('result-title').textContent = isWall ? '名言の壁の結果' : '苦手練習の結果';
+  const isWall = result.mode !== PRACTICE;
+  $('result-title').textContent = result.mode === DAILY ? '今日の3問の結果' : isWall ? '名言の壁の結果' : '苦手練習の結果';
   let rankText = '';
   if (isWall && rank === 0) rankText = '新記録！ベスト1です';
   else if (isWall && rank > 0) rankText = `ベスト${BEST_LIMIT}に入りました（${rank + 1}位）`;
   $('result-rank').textContent = rankText;
+  if (result.mode === DAILY) $('result-rank').textContent = `${stars(result.perfect)}　ノーミス ${result.perfect}問`;
 
   let summary = '';
   if (isWall && result.failed) summary = `${result.defeated + 1}体目の壁に追いつかれました`;
@@ -428,13 +460,14 @@ function renderResult(result, rank) {
   $('result-defeated').textContent = `${result.defeated} / ${result.total}体`;
 
   $('result-time').textContent = formatSeconds(result.timeMs);
-  $('result-accuracy').textContent = formatPercent(result.accuracy);
+  $('result-accuracy').textContent = result.typedChars || result.misses ? formatPercent(result.accuracy) : '—';
   $('result-cpm').textContent = `${Math.round(result.charsPerMinute)}文字`;
   $('result-misses').textContent = `${result.misses}回`;
   $('btn-retry').textContent = isWall ? 'もう一度挑む' : 'もう一度練習';
 
   const missed = $('result-missed');
-  if (result.missedChars.length === 0) missed.replaceChildren(el('span', '', 'ミスなし！すばらしい！'));
+  if (!result.typedChars && !result.misses) missed.textContent = '正誤を判定できた文字がありません。';
+  else if (result.missedChars.length === 0) missed.replaceChildren(el('span', '', 'ミスなし！すばらしい！'));
   else missed.replaceChildren(...result.missedChars.map(({ char, count }) => el('span', 'chip', `${char} ×${count}`)));
 
   const items = result.quotes.map((quote) => quoteItem(quote));
@@ -475,7 +508,8 @@ function syncViewport() {
   const top = viewport ? viewport.offsetTop : 0;
   document.documentElement.style.setProperty('--vvh', `${height}px`);
   document.documentElement.style.setProperty('--vvtop', `${top}px`);
-  document.body.classList.toggle('compact', height < 460);
+  document.body.classList.toggle('compact', height < 560);
+  document.body.classList.toggle('short', height < 360);
 }
 
 // ---- イベント ----
@@ -500,6 +534,7 @@ input.addEventListener('click', () => {
 
 $('btn-sound').addEventListener('click', toggleSound);
 $('btn-wall').addEventListener('click', () => startSession(WALL));
+$('btn-daily').addEventListener('click', () => startSession(DAILY));
 $('btn-practice').addEventListener('click', () => startSession(PRACTICE));
 $('btn-weak').addEventListener('click', showWeak);
 $('btn-quit').addEventListener('click', quitSession);
@@ -519,6 +554,10 @@ window.visualViewport?.addEventListener('resize', syncViewport);
 window.visualViewport?.addEventListener('scroll', syncViewport);
 window.addEventListener('resize', syncViewport);
 
+$('cast').innerHTML = [MONSTERS[4], MONSTERS[0], MONSTERS[2]].map((monster) => monster.svg).join('');
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !screens.home.hidden) renderHome();
+});
 syncViewport();
 renderHome();
 renderSound();
