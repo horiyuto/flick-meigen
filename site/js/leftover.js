@@ -15,17 +15,29 @@ export class LeftoverFilter {
 
   reset() {
     this.leftover = '';
+    this.advancedWhileComposing = false;
   }
 
-  nextQuestion(finishedValue) {
+  nextQuestion(finishedValue, { composing = false } = {}) {
     this.leftover = normalizeInput(finishedValue);
+    this.advancedWhileComposing = composing;
   }
 
-  extract(raw) {
+  extract(raw, { composing = false } = {}) {
     const text = normalizeInput(raw);
-    // 戻るキーで前の問題の分まで消した場合は、その分だけ境目も戻す。
     const n = commonPrefixLength(text, this.leftover);
-    this.leftover = text.slice(0, n);
+    if (n !== this.leftover.length && (composing || this.advancedWhileComposing)) {
+      // 突破した文を IME が書き換えても、次の問題の入力にはしない。
+      if (!composing) {
+        this.leftover = text;
+        this.advancedWhileComposing = false;
+      }
+      return '';
+    }
+    if (!composing) {
+      this.leftover = text.slice(0, n);
+      this.advancedWhileComposing = false;
+    }
     return text.slice(n);
   }
 }

@@ -33,9 +33,14 @@
 
         <div class="sound-setting">
           <button type="button" id="btn-weak" class="small">苦手な文字を見る</button>
-          <button type="button" id="btn-sound" class="small sound-toggle" role="switch" aria-checked="true">
-            効果音<span id="sound-state" class="sound-state" aria-hidden="true">オン</span>
-          </button>
+          <div class="sound-switches">
+            <button type="button" id="btn-music" class="small sound-toggle" role="switch" aria-checked="true">
+              BGM<span id="music-state" class="sound-state" aria-hidden="true">オン</span>
+            </button>
+            <button type="button" id="btn-sound" class="small sound-toggle" role="switch" aria-checked="true">
+              効果音<span id="sound-state" class="sound-state" aria-hidden="true">オン</span>
+            </button>
+          </div>
           <p id="sound-note" class="sound-note muted" aria-live="polite" hidden></p>
         </div>
 
@@ -43,6 +48,7 @@
           <h2>ベスト記録</h2>
           <ol id="best-list" class="best-list"></ol>
           <p id="best-empty" class="muted">名言の壁で1体倒すと、ここに記録が残ります。</p>
+          <p id="best-streak" class="muted"></p>
         </section>
 
         <details class="card how-to">
@@ -57,7 +63,8 @@
             <li>濁点や小さい文字は、いつもどおり「゛」や「小」のキーで変えてください。変える途中はミスになりません。</li>
             <li>間違えた文字は赤くなります。消して打ち直してください。</li>
             <li>1体倒すと、確定しなくても次のモンスターに進みます。前の名言で打った文字は消さなくて大丈夫です。</li>
-            <li>打つと小さな「コッ」、壁を打ち破ると「キラリン」、ミスすると低い「ブブッ」という効果音が鳴ります。「効果音」ボタンでオン・オフできます。音が出ないときは、音量や消音モード（マナーモード）を確かめてください。</li>
+            <li>名言の壁では、ノーミスで連続して打ち破った最多回数にも挑戦できます。最初の目標は2問連続です。</li>
+            <li>壁に挑むと軽い伴奏が流れます。ノーミスが続くと音が重なり、壁が近づくと小さな合図が入ります。「BGM」と「効果音」は別々に消せます。</li>
             <li>記録は倒した数が多い順、同じ数なら速い順です。タイムは最初の1文字を打った時から計ります。</li>
             <li>パソコンのローマ字入力でも遊べます。</li>
           </ul>
@@ -81,6 +88,7 @@
           <div id="stage" class="stage">
             <div class="floor" aria-hidden="true"></div>
             <div class="deadline">残り <span id="remaining" class="num"></span>秒</div>
+            <div id="play-streak" class="streak num" hidden></div>
             <div class="track"><div id="gauge"></div></div>
             <div id="monster" class="monster" role="img"></div>
             <div id="wall" class="wall waiting">
@@ -117,6 +125,7 @@
         <p id="result-summary" class="summary"></p>
         <dl class="stats">
           <div id="stat-defeated" class="wide"><dt>倒したモンスター</dt><dd id="result-defeated"></dd></div>
+          <div id="stat-streak" class="wide" hidden><dt>今回のノーミス連続</dt><dd id="result-streak"></dd></div>
           <div><dt>タイム</dt><dd id="result-time"></dd></div>
           <div><dt>正確さ</dt><dd id="result-accuracy"></dd></div>
           <div><dt>1分あたり</dt><dd id="result-cpm"></dd></div>

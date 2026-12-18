@@ -169,6 +169,44 @@ test('daily stars count only completed questions without mistakes before timeout
   assert.equal(session.result().perfect, 1);
 });
 
+test('only completed clean walls extend a streak, and timeout preserves its peak', () => {
+  const session = new TypingSession(Array(5).fill(quotes[0]), WALL);
+  session.input('がく', 100);
+  session.input('がく', 200);
+  assert.equal(session.streak, 2);
+
+  session.input('さ', 300);
+  assert.equal(session.streak, 0);
+  typeAll(session, ['', 'が', '', 'が', 'がく']);
+  session.input('がく', 1800);
+  assert.equal(session.streak, 1);
+  assert.equal(session.result(1800).typedChars, 8);
+
+  assert.equal(session.checkWall(session.wallStartedAt + wallLimitMs('がく')), true);
+  assert.equal(session.result().perfect, 3);
+  assert.equal(session.result().bestStreak, 2);
+});
+
+test('IME previews and deletion repairs do not add misses or repeat progress', () => {
+  const session = new TypingSession([{ reading: 'がくもん' }], DAILY);
+  assert.equal(session.input('g', 100, { composing: true }).judge.pendingIndex, 0);
+  assert.equal(session.input('学', 200, { composing: true }).judge.hasNonKana, true);
+  session.input('がく', 300, { composing: true });
+  assert.equal(session.typedChars, 0);
+  assert.equal(session.misses, 0);
+  session.input('がくも', 400);
+  session.input('がも', 500, { deleting: true });
+  session.input('がも', 600);
+  assert.equal(session.misses, 0);
+  session.input('がくも', 700);
+  const result = session.input('がくもん', 800, { composing: true });
+  assert.equal(result.advanced, true);
+  assert.equal(session.result().typedChars, 4);
+  assert.equal(session.result().timeMs, 700);
+  assert.equal(session.result().perfect, 1);
+  assert.equal(session.result().bestStreak, 1);
+});
+
 test('daily best survives weaker attempts and resets the next day without changing wall records', () => {
   const memory = new Map();
   const store = createStore({ getItem: k => memory.get(k), setItem: (k, v) => memory.set(k, v) });
@@ -211,20 +249,27 @@ test('wall shards cover the whole wall without overlapping', () => {
 test('store survives broken or missing storage', () => {
   const broken = { getItem: () => '{not json', setItem: () => { throw new Error('full'); } };
   const store = createStore(broken);
-  assert.deepEqual(store.load(), { best: [], charStats: {}, sound: true });
+  assert.deepEqual(store.load(), { best: [], charStats: {}, sound: true, music: true, wallStreak: 0 });
   assert.doesNotThrow(() => store.addBest({ timeMs: 1 }));
   assert.doesNotThrow(() => store.setSound(false));
-  assert.deepEqual(createStore(null).load(), { best: [], charStats: {}, sound: true });
+  assert.deepEqual(createStore(null).load(), { best: [], charStats: {}, sound: true, music: true, wallStreak: 0 });
 });
 
-test('the sound setting is saved with existing records, which are kept', () => {
-  const saved = { best: [{ defeated: 2, timeMs: 9000 }], charStats: { が: { seen: 1, miss: 1 } } };
+test('old records and mute survive independent settings and stronger wall streaks', () => {
+  const saved = {
+    best: [{ defeated: 2, timeMs: 9000 }],
+    charStats: { が: { seen: 1, miss: 1 } },
+    daily: { day: 123, stars: 2 },
+    sound: false,
+  };
   const memory = new Map([['flick-meigen:v1', JSON.stringify(saved)]]);
   const store = createStore({ getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) });
-  assert.equal(store.load().sound, true);
+  assert.deepEqual(store.load(), { ...saved, music: false, wallStreak: 0 });
 
-  store.setSound(false);
-  assert.deepEqual(store.load(), { ...saved, sound: false });
+  store.setMusic(true);
+  assert.deepEqual(store.load(), { ...saved, music: true, wallStreak: 0 });
+  assert.equal(store.saveWallStreak(3), true);
+  assert.equal(store.saveWallStreak(2), false);
   store.addBest({ defeated: 3, timeMs: 8000 });
   store.mergeCharStats({ が: { seen: 1, miss: 0 } });
   store.clearCharStats();
@@ -232,5 +277,9 @@ test('the sound setting is saved with existing records, which are kept', () => {
   assert.equal(store.load().best.length, 2);
 
   store.setSound(true);
-  assert.equal(store.load().sound, true);
+  const reopened = createStore({ getItem: (k) => memory.get(k) }).load();
+  assert.equal(reopened.sound, true);
+  assert.equal(reopened.music, true);
+  assert.equal(reopened.wallStreak, 3);
+  assert.deepEqual(reopened.daily, saved.daily);
 });

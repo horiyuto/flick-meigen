@@ -243,6 +243,12 @@ button:disabled {
   margin: 0 0 16px;
 }
 
+.sound-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .sound-state {
   display: inline-block;
   min-width: 2.5em;
@@ -259,6 +265,7 @@ button:disabled {
 }
 
 .sound-note {
+  flex-basis: 100%;
   margin: 0;
   font-size: 0.85rem;
 }
@@ -525,9 +532,9 @@ a {
   perspective-origin: 50% 60%;
 }
 
-.deadline {
+.deadline,
+.streak {
   position: absolute;
-  left: 10px;
   top: 10px;
   color: #fff;
   background: #211944db;
@@ -536,6 +543,19 @@ a {
   font-size: .8rem;
   font-weight: 700;
   z-index: 1;
+}
+
+.deadline {
+  left: 10px;
+}
+
+.streak {
+  right: 10px;
+}
+
+.streak.on-streak {
+  color: #281c40;
+  background: #ffdc6a;
 }
 
 #remaining {
@@ -844,10 +864,18 @@ body.compact .typed-line {
   margin: 3px 0 0;
 }
 
-body.compact .deadline {
+body.compact .deadline,
+body.compact .streak {
   top: 4px;
-  left: 4px;
   font-size: .7rem;
+}
+
+body.compact .deadline {
+  left: 4px;
+}
+
+body.compact .streak {
+  right: 4px;
 }
 
 body.compact .wall:not(.shard),
@@ -954,7 +982,8 @@ body.compact .typed-line {
     top: 42%;
   }
 
-  body .stage .deadline {
+  body .stage .deadline,
+  body .stage .streak {
     padding: 1px 3px;
   }
 

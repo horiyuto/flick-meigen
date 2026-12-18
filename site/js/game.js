@@ -77,6 +77,8 @@ export class TypingSession {
     this.wallStartedAt = now + WALL_DELAY_MS;
     this.misses = 0;
     this.perfect = 0;
+    this.streak = 0;
+    this.bestStreak = 0;
     this.typedChars = 0;
     this.charStats = {};
     this.missedChars = {};
@@ -117,7 +119,7 @@ export class TypingSession {
     return true;
   }
 
-  input(rawInput, now) {
+  input(rawInput, now, { composing = false, deleting = false } = {}) {
     const quote = this.current;
     if (!quote || this.finished || this.checkWall(now)) {
       return { judge: this.lastJudge, advanced: false, finished: this.finished };
@@ -125,6 +127,10 @@ export class TypingSession {
 
     const result = judge(quote.reading, rawInput);
     if (this.startedAt === null && result.typed.length > 0) this.startedAt = now;
+    // IME の候補は表示だけ。読みが一致したときは確定キーを待たずに進める。
+    if ((composing && !result.complete) || result.typed === this.lastJudge.typed) {
+      return { judge: result, advanced: false, finished: false };
+    }
 
     // 同じ位置を打ち直しても、正解した文字は1回だけ数える。
     for (let i = this.maxCorrect; i < result.correctCount; i += 1) this.stat(quote.reading[i]).seen += 1;
@@ -134,18 +140,25 @@ export class TypingSession {
     }
 
     // 同じミスが残っている間は数え直さない。消して打ち直したら、また数える。
-    if (result.missIndex >= 0 && result.missIndex !== this.activeMissIndex) {
+    if (!deleting && result.missIndex >= 0 && result.missIndex !== this.activeMissIndex) {
       const ch = quote.reading[result.missIndex];
       this.misses += 1;
+      this.streak = 0;
       this.stat(ch).miss += 1;
       this.missedChars[ch] = (this.missedChars[ch] ?? 0) + 1;
     }
-    this.activeMissIndex = result.missIndex;
+    if (!deleting || result.missIndex !== this.activeMissIndex) {
+      this.activeMissIndex = deleting ? -1 : result.missIndex;
+    }
     this.lastJudge = result;
 
     if (!result.complete) return { judge: result, advanced: false, finished: false };
 
-    if (this.misses === this.missesAtStart) this.perfect += 1;
+    if (this.misses === this.missesAtStart) {
+      this.perfect += 1;
+      this.streak += 1;
+      this.bestStreak = Math.max(this.bestStreak, this.streak);
+    }
     this.index += 1;
     this.wallStartedAt = now + WALL_DELAY_MS;
     if (this.index >= this.questions.length) this.finishedAt = now;
@@ -165,6 +178,7 @@ export class TypingSession {
       mode: this.mode,
       defeated: this.index,
       perfect: this.perfect,
+      bestStreak: this.bestStreak,
       total: this.questions.length,
       failed: this.failed,
       failedQuote: this.failed ? this.current : null,
