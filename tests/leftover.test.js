@@ -59,6 +59,16 @@ test('normalization changes during an IME commit do not shift the boundary', () 
   assert.equal(filter.extract('ガク、ガ'), 'が');
 });
 
+test('a later candidate or commit cannot turn an already cleared quote into next-question input', () => {
+  const filter = new LeftoverFilter();
+  filter.nextQuestion('がくしゅう', { composing: true });
+  assert.equal(filter.extract('学習', { composing: true }), '');
+  assert.equal(filter.extract('がくしゅうが', { composing: true }), 'が');
+  assert.equal(filter.extract('学習'), '');
+  assert.equal(filter.extract('学習'), '');
+  assert.equal(filter.extract('学習がくしゅう'), 'がくしゅう');
+});
+
 test('dakuten and small kana stay pending and real mistakes remain mistakes after advancing', () => {
   const session = new TypingSession([{ reading: 'いきる' }, { reading: 'がっき' }]);
   const filter = new LeftoverFilter();

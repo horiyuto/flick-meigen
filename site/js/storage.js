@@ -1,4 +1,4 @@
-// ベスト記録と苦手な文字の統計、効果音のオン・オフを localStorage に保存する。
+// 記録と音の設定を localStorage に保存する。
 const STORAGE_KEY = 'flick-meigen:v1';
 export const BEST_LIMIT = 5;
 
@@ -11,7 +11,7 @@ function browserStorage() {
 }
 
 function emptyData() {
-  return { best: [], charStats: {}, sound: true };
+  return { best: [], charStats: {}, sound: true, music: true, wallStreak: 0 };
 }
 
 // 名言の壁の記録だけを残す（以前のタイムアタックの記録は比べられないので読まない）。
@@ -29,11 +29,14 @@ export function createStore(backend = browserStorage()) {
     try {
       const data = JSON.parse(backend?.getItem(STORAGE_KEY) ?? 'null');
       if (!data || typeof data !== 'object') return emptyData();
+      const sound = data.sound !== false;
       const result = {
         best: Array.isArray(data.best) ? data.best.filter(isWallRecord) : [],
         charStats: data.charStats && typeof data.charStats === 'object' ? data.charStats : {},
-        // 保存されていなければ、音ありにする。
-        sound: data.sound !== false,
+        sound,
+        // 以前から消音していた端末では BGM もオフにする。
+        music: typeof data.music === 'boolean' ? data.music : sound,
+        wallStreak: Number.isSafeInteger(data.wallStreak) && data.wallStreak > 0 ? data.wallStreak : 0,
       };
       const daily = data.daily;
       if (Number.isInteger(daily?.day) && Number.isInteger(daily.stars) && daily.stars >= 0 && daily.stars <= 3) {
@@ -70,6 +73,13 @@ export function createStore(backend = browserStorage()) {
       return best.indexOf(record);
     },
 
+    saveWallStreak(count) {
+      const data = load();
+      if (count <= data.wallStreak) return false;
+      save({ ...data, wallStreak: count });
+      return true;
+    },
+
     mergeCharStats(delta) {
       const data = load();
       const charStats = { ...data.charStats };
@@ -87,6 +97,10 @@ export function createStore(backend = browserStorage()) {
 
     setSound(on) {
       save({ ...load(), sound: on });
+    },
+
+    setMusic(on) {
+      save({ ...load(), music: on });
     },
   };
 }
