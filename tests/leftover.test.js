@@ -39,6 +39,31 @@ test('a completed question that is also the next reading prefix stays consumed',
   assert.equal(filter.extract('がくがくしゅう'), 'がくしゅう');
 });
 
+test('the boundary includes skipped input across compositionend and a repeated next initial', () => {
+  const session = new TypingSession([{ reading: 'ひかり' }, { reading: 'りんご' }]);
+  const filter = new LeftoverFilter();
+  let now = 0;
+  const type = (raw, composing = true) => {
+    const options = { composing };
+    const change = session.input(filter.extract(raw, options), ++now, options);
+    if (change.advanced) filter.nextQuestion(raw, options);
+    return change;
+  };
+
+  assert.equal(type('ひ').hits, 1);
+  assert.equal(type('ひむ').missed, true);
+  assert.equal(type('ひむか').hits, 1);
+  assert.equal(type('ひむかり').advanced, true);
+  assert.equal(type('ひむかり', false).judge.typed, '');
+  assert.equal(type('ヒムカリ', false).hits, 0);
+  assert.equal(type('ひむかりり').hits, 1);
+  assert.equal(type('ひむかりりんこ').judge.pendingIndex, 2);
+  assert.equal(type('ひむかりりんご').finished, true);
+  assert.equal(session.misses, 1);
+  assert.equal(session.result().typedChars, 6);
+  assert.equal(session.result().perfect, 1);
+});
+
 test('backspacing into completed text adjusts the boundary without dropping new input', () => {
   const filter = new LeftoverFilter();
   filter.nextQuestion('がく');

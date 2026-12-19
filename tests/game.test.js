@@ -50,6 +50,32 @@ test('a same-key char becomes a miss when the next char is typed', () => {
   assert.deepEqual(session.missedChars, { が: 1 });
 });
 
+test('backspacing to an already judged same-key kana does not charge it twice', () => {
+  const session = new TypingSession(quotes);
+  typeAll(session, ['か', 'かさ']);
+  assert.equal(session.misses, 2);
+  session.input('か', 1300, { deleting: true });
+  const change = session.input('かが', 1400);
+  assert.equal(change.hits, 1);
+  assert.equal(change.missed, false);
+  assert.equal(session.misses, 2);
+});
+
+test('each wrong attempt counts against the expected kana, including mistakes skipped on the last hit', () => {
+  const session = new TypingSession([quotes[0], quotes[1], quotes[0]], WALL);
+  session.input('がく', 100);
+  typeAll(session, ['さ', 'さ', 'さな', 'さなゆ', 'さなゆめ']);
+  assert.equal(session.streak, 0);
+  const last = session.input('がすく', 1800);
+  assert.equal(last.finished, true);
+  assert.equal(session.misses, 3);
+  assert.deepEqual(session.charStats.ゆ, { seen: 1, miss: 2 });
+  assert.deepEqual(session.charStats.く, { seen: 2, miss: 1 });
+  assert.equal(session.result().accuracy, 6 / 9);
+  assert.equal(session.result().perfect, 1);
+  assert.equal(session.result().bestStreak, 1);
+});
+
 test('the timer starts at the first typed char', () => {
   const session = new TypingSession(quotes);
   session.input('', 500);
@@ -187,12 +213,14 @@ test('only completed clean walls extend a streak, and timeout preserves its peak
   assert.equal(session.result().bestStreak, 2);
 });
 
-test('IME previews and deletion repairs do not add misses or repeat progress', () => {
+test('IME kana count immediately but conversion candidates and deletions do not add misses or repeat progress', () => {
   const session = new TypingSession([{ reading: 'がくもん' }], DAILY);
   assert.equal(session.input('g', 100, { composing: true }).judge.pendingIndex, 0);
   assert.equal(session.input('学', 200, { composing: true }).judge.hasNonKana, true);
   session.input('がく', 300, { composing: true });
-  assert.equal(session.typedChars, 0);
+  assert.equal(session.typedChars, 2);
+  session.input('学', 350, { composing: true });
+  assert.equal(session.lastJudge.correctCount, 2);
   assert.equal(session.misses, 0);
   session.input('がくも', 400);
   session.input('がも', 500, { deleting: true });
@@ -205,6 +233,17 @@ test('IME previews and deletion repairs do not add misses or repeat progress', (
   assert.equal(session.result().timeMs, 700);
   assert.equal(session.result().perfect, 1);
   assert.equal(session.result().bestStreak, 1);
+});
+
+test('a committed non-kana mistake does not block new composing kana', () => {
+  const session = new TypingSession(quotes);
+  session.input('学', 100, { composing: true });
+  assert.equal(session.misses, 0);
+  session.input('学', 200);
+  assert.equal(session.input('学が', 300, { composing: true }).hits, 1);
+  assert.equal(session.input('学がく', 400, { composing: true }).advanced, true);
+  assert.equal(session.misses, 1);
+  assert.equal(session.perfect, 0);
 });
 
 test('daily best survives weaker attempts and resets the next day without changing wall records', () => {

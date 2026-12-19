@@ -1,12 +1,6 @@
 // 同じ入力欄を使い続け、打ち終えた問題までの境目を記録する。
 // キーボードの変換中の文字列には手を加えず、今の問題の入力だけを取り出す。
-import { normalizeInput } from './kana.js';
-
-function commonPrefixLength(a, b) {
-  let n = 0;
-  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
-  return n;
-}
+import { commonPrefixLength, normalizeInput } from './kana.js';
 
 export class LeftoverFilter {
   constructor() {

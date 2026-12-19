@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeInput } from '../site/js/kana.js';
-import { judge, CORRECT, PENDING, MISS, AFTER_MISS, UNTYPED } from '../site/js/judge.js';
+import { judge, CORRECT, PENDING, MISS, UNTYPED } from '../site/js/judge.js';
 
 test('normalizes katakana, half-width kana, spaces and punctuation', () => {
   assert.equal(normalizeInput('アリガトウ'), 'ありがとう');
@@ -37,10 +37,20 @@ test('counts a wrong key as a miss immediately', () => {
   assert.deepEqual(result.states, [MISS, UNTYPED]);
 });
 
-test('counts a same-key char as a miss once the next char is typed', () => {
-  const result = judge('がっこう', 'かつ');
-  assert.equal(result.missIndex, 0);
-  assert.deepEqual(result.states, [MISS, AFTER_MISS, UNTYPED, UNTYPED]);
+test('a skipped mistake does not shift the reading or leave later characters red', () => {
+  const result = judge('ひかり', 'ひむか');
+  assert.equal(result.correctCount, 2);
+  assert.equal(result.missIndex, -1);
+  assert.equal(result.wrong, '');
+  assert.deepEqual(result.states, [CORRECT, CORRECT, UNTYPED]);
+  assert.equal(judge('ひかり', 'ひむかみり').complete, true);
+});
+
+test('a pending char can become a miss and the next input can be correct in the same step', () => {
+  const result = judge('がっこう', 'かがつ');
+  assert.deepEqual(result.mistakes.map(({ index }) => index), [0]);
+  assert.equal(result.pending, 'つ');
+  assert.deepEqual(result.states, [CORRECT, PENDING, UNTYPED, UNTYPED]);
 });
 
 test('treats trailing romaji as in progress', () => {
@@ -56,7 +66,7 @@ test('detects kanji conversion', () => {
   assert.equal(result.missIndex, 0);
 });
 
-test('completes regardless of katakana or punctuation in the input', () => {
+test('completes at the last match, even with punctuation or extra input in the same event', () => {
   assert.equal(judge('せいりょくぜんよう', 'セイリョク、ぜんよう。').complete, true);
-  assert.equal(judge('あい', 'あいう').overflow, true);
+  assert.equal(judge('あい', 'あいう').complete, true);
 });
