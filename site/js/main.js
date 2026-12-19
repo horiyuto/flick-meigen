@@ -3,7 +3,7 @@ import { DAILY, PRACTICE, WALL, TypingSession, dailyChallenge, pickRandom, pickW
 import { LeftoverFilter } from './leftover.js';
 import { MONSTERS } from './monsters.js';
 import { shardPolygons } from './shatter.js';
-import { SoundPlayer, TIMEOUT, TYPE, inputCues } from './sound.js';
+import { BGM_TRACK, SoundPlayer, TIMEOUT, TYPE, inputCues } from './sound.js';
 import { BEST_LIMIT, createStore } from './storage.js';
 
 const WALL_COUNT = 10;
@@ -24,7 +24,12 @@ const END_PAUSE_MS = 1400;
 const $ = (id) => document.getElementById(id);
 const store = createStore();
 const settings = store.load();
-const sound = new SoundPlayer({ enabled: settings.sound, musicEnabled: settings.music, onStatus: renderSound });
+const sound = new SoundPlayer({
+  enabled: settings.sound,
+  musicEnabled: settings.music,
+  onStatus: renderSound,
+  track: BGM_TRACK,
+});
 
 const screens = {
   home: $('screen-home'),

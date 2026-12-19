@@ -1,0 +1,2 @@
+# scripts/bgm/render_bgm.py（numba）が作るキャッシュ
+__pycache__/

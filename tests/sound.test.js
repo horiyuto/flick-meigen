@@ -116,8 +116,8 @@ test('romaji and conversion candidates make no sound before a real commit or cle
   assert.deepEqual(type('学ゆ'), [TYPE]);
 });
 
-function fakeAudio({ state = 'suspended', resumes = true } = {}) {
-  const log = { contexts: 0, oscillators: 0, resumes: 0, notes: [] };
+function fakeAudio({ state = 'suspended', resumes = true, decodes = true } = {}) {
+  const log = { contexts: 0, oscillators: 0, resumes: 0, notes: [], sources: [] };
   let context;
   class FakeContext {
     constructor() {
@@ -135,7 +135,19 @@ function fakeAudio({ state = 'suspended', resumes = true } = {}) {
       return Promise.resolve();
     }
     createGain() {
-      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} };
+      return {
+        gain: {
+          value: 1,
+          targets: [],
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+          linearRampToValueAtTime() {},
+          cancelScheduledValues() {},
+          setTargetAtTime(value) { this.targets.push(value); },
+        },
+        connect() {},
+        disconnect() {},
+      };
     }
     createOscillator() {
       log.oscillators += 1;
@@ -152,11 +164,112 @@ function fakeAudio({ state = 'suspended', resumes = true } = {}) {
       return {};
     }
     createBufferSource() {
-      return { connect() {}, start() {} };
+      const source = {
+        connect(destination) { source.destination = destination; },
+        disconnect() {},
+        start(at, offset) {
+          Object.assign(source, { at, offset });
+          if (source.loop) log.sources.push(source);
+        },
+        stop(at) { source.stoppedAt = at; },
+      };
+      return source;
+    }
+    decodeAudioData() {
+      return decodes ? Promise.resolve({ duration: 80.5 }) : Promise.reject(new Error('cannot decode'));
     }
   }
   return { log, createContext: () => new FakeContext(), clock: (now) => { context.currentTime = now; } };
 }
+
+const TRACK = { url: 'bgm.mp3', duration: 80.5, loop: [8.25, 72.25], streak: [73, 77], urgent: [78, 80], volume: 0.3 };
+const CALM = { streak: 0, urgent: false };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const fetchOk = (urls = []) => async (url) => {
+  urls.push(url);
+  return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+};
+const offsets = (sources) => sources.map(({ offset }) => Math.round(offset * 1000) / 1000);
+
+test('the track is fetched before the first tap, then plays once from the intro with its layers on the same beat', async () => {
+  const { log, createContext, clock } = fakeAudio();
+  const urls = [];
+  const sound = new SoundPlayer({ enabled: false, createContext, track: TRACK, fetchTrack: fetchOk(urls) });
+  assert.deepEqual(urls, ['bgm.mp3']);
+  assert.equal(log.contexts, 0);
+
+  await sound.unlock();
+  await settle();
+  clock(1);
+  for (let frame = 0; frame < 5; frame += 1) sound.updateMusic(CALM);
+  assert.equal(log.oscillators, 0);
+  assert.deepEqual(log.sources.map(({ loopStart, loopEnd }) => [loopStart, loopEnd]), [[8.25, 72.25], [73, 77], [78, 80]]);
+  assert.deepEqual(offsets(log.sources), [0, 73, 78]);
+  assert.ok(log.sources.every(({ at }) => at === log.sources[0].at));
+
+  // 75 秒鳴ったところで隠すと、復帰したときはループの中の 11 秒目から続ける。
+  clock(log.sources[0].at + 75);
+  sound.setVisible(false);
+  assert.ok(log.sources.every(({ stoppedAt }) => stoppedAt !== undefined));
+  sound.updateMusic(CALM);
+  assert.equal(log.sources.length, 3);
+  sound.setVisible(true);
+  sound.updateMusic(CALM);
+  sound.updateMusic(CALM);
+  assert.deepEqual(offsets(log.sources.slice(3)), [11, 76, 79]);
+
+  // もう一度挑むときは、イントロから。
+  sound.reset();
+  sound.updateMusic(CALM);
+  assert.deepEqual(offsets(log.sources.slice(6)), [0, 73, 78]);
+  assert.equal(log.sources.filter(({ stoppedAt }) => stoppedAt === undefined).length, 3);
+});
+
+test('streaks and a close wall fade their layers in and out, effects dip the track, and muting stops it', async () => {
+  const { log, createContext } = fakeAudio();
+  const sound = new SoundPlayer({ createContext, track: TRACK, fetchTrack: fetchOk() });
+  await sound.unlock();
+  await settle();
+  sound.updateMusic(CALM);
+  const [main, streak, urgent] = log.sources;
+  sound.updateMusic({ streak: 2, urgent: false });
+  sound.updateMusic({ streak: 3, urgent: true });
+  sound.updateMusic(CALM);
+  assert.deepEqual(streak.destination.gain.targets, [1, 0]);
+  assert.deepEqual(urgent.destination.gain.targets, [1, 0]);
+  sound.play(TYPE);
+  sound.play(MISS);
+  assert.deepEqual(main.destination.gain.targets, [0.8, 1, 0.7, 1]);
+
+  sound.setMusicEnabled(false);
+  assert.ok(log.sources.every(({ stoppedAt }) => stoppedAt !== undefined));
+  sound.updateMusic(CALM);
+  assert.equal(log.sources.length, 3);
+  sound.setMusicEnabled(true);
+  sound.updateMusic(CALM);
+  assert.equal(log.sources.length, 6);
+});
+
+test('nothing plays while the track loads, and the synthesized backing takes over if it cannot load', async () => {
+  const failures = {
+    offline: () => Promise.reject(new Error('offline')),
+    missing: async () => ({ ok: false, status: 404 }),
+    undecodable: fetchOk(),
+  };
+  for (const [name, fetchTrack] of Object.entries(failures)) {
+    const { log, createContext, clock } = fakeAudio({ decodes: name !== 'undecodable' });
+    const sound = new SoundPlayer({ enabled: false, createContext, track: TRACK, fetchTrack });
+    await sound.unlock();
+    clock(1);
+    sound.updateMusic(CALM);
+    assert.equal(log.oscillators, 0, name);
+    await settle();
+    sound.updateMusic(CALM);
+    assert.ok(log.oscillators > 0, name);
+    assert.equal(log.sources.length, 0, name);
+    assert.equal(sound.status, 'ready', name);
+  }
+});
 
 test('no audio starts before a user action, and sounds play after unlocking', async () => {
   const { log, createContext } = fakeAudio();

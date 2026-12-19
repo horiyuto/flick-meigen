@@ -1,4 +1,20 @@
-// 効果音と伴奏。音のファイルは使わず、その場で波形を組み合わせる。
+// 効果音と BGM。効果音はその場で波形を組み合わせる。BGM は音源ファイルを継ぎ目なく繰り返し、
+// 読み込めないときだけ、その場で作る短い伴奏に切り替える。
+
+// scripts/bgm/render_bgm.py で作った曲と、その中の配置（秒）。
+export const BGM_TRACK = {
+  url: new URL('../audio/kotoba-beam.mp3', import.meta.url).href,
+  duration: 80.5,
+  // 0〜8 秒のイントロのあと、ここを繰り返す。
+  loop: [8.25, 72.25],
+  // ノーミスが続いたときと、壁が迫ったときに重ねる音。本編と同じ拍で繰り返す。
+  streak: [73, 77],
+  urgent: [78, 80],
+  volume: 0.26,
+};
+
+// 効果音の間だけ BGM を少し下げる（下げる割合、戻し始めるまでの秒）。
+const DUCK = { type: [0.8, 0.05], miss: [0.7, 0.12], clear: [0.65, 0.3] };
 
 export const TYPE = 'type';
 export const MISS = 'miss';
@@ -65,7 +81,7 @@ const SOUNDS = {
   },
 };
 
-// 4 小節の短い伴奏。声や主旋律を重ねず、低い弦と柔らかい和音だけで進む。
+// 音源ファイルを読み込めないときの、4 小節の短い伴奏。声や主旋律を重ねず、低い弦と柔らかい和音だけで進む。
 const CHORDS = [[48, 55, 64, 69], [45, 52, 60, 67], [41, 48, 57, 64], [43, 50, 62, 69]];
 const BEAT_STEP = 60 / 106 / 2;
 const LOOP_STEPS = CHORDS.length * 8;
@@ -93,9 +109,29 @@ function defaultCreateContext() {
   return Ctor ? () => new Ctor() : null;
 }
 
+function defaultFetchTrack() {
+  return globalThis.fetch ? (url) => globalThis.fetch(url) : null;
+}
+
+// 古い Safari は Promise を返さず、コールバックだけで結果を知らせる。
+function decodeAudio(ctx, bytes) {
+  return new Promise((resolve, reject) => {
+    const result = ctx.decodeAudioData(bytes, resolve, reject);
+    result?.then?.(resolve, reject);
+  });
+}
+
 // status: idle（まだ鳴らしていない）、ready（鳴らせる）、unsupported（このブラウザでは使えない）、error（鳴らせなかった）
+// trackState: none（音源ファイルなし）、idle、loading、ready、failed（読み込めないので短い伴奏で代わりにする）
 export class SoundPlayer {
-  constructor({ enabled = true, musicEnabled = true, createContext = defaultCreateContext(), onStatus = () => {} } = {}) {
+  constructor({
+    enabled = true,
+    musicEnabled = true,
+    createContext = defaultCreateContext(),
+    onStatus = () => {},
+    track = null,
+    fetchTrack = defaultFetchTrack(),
+  } = {}) {
     this.enabled = enabled;
     this.musicEnabled = musicEnabled;
     this.createContext = createContext;
@@ -108,6 +144,16 @@ export class SoundPlayer {
     this.nextStepAt = null;
     this.resuming = null;
     this.status = createContext ? 'idle' : 'unsupported';
+    this.track = track;
+    this.fetchTrack = fetchTrack;
+    this.trackState = track ? 'idle' : 'none';
+    this.trackBytes = null;
+    this.trackBuffer = null;
+    this.trackNodes = null;
+    // 次に BGM を鳴らし始める位置（秒）。止めた位置を覚えておき、復帰したら続きから鳴らす。
+    this.trackOffset = 0;
+    // 開始のタップの前に読み込みを始めておく（鳴らすのはタップの後）。
+    if (musicEnabled && this.status !== 'unsupported') this.prefetchTrack();
   }
 
   setStatus(status) {
@@ -124,17 +170,23 @@ export class SoundPlayer {
   setMusicEnabled(enabled) {
     this.musicEnabled = enabled;
     if (!enabled) this.stopMusic();
+    else {
+      this.prefetchTrack();
+      this.loadTrack();
+    }
   }
 
   stopMusic() {
     stopVoices(this.music);
     this.nextStepAt = null;
+    this.stopTrack();
   }
 
   reset() {
     stopVoices(this.effects);
     this.stopMusic();
     this.step = 0;
+    this.trackOffset = 0;
   }
 
   setVisible(visible) {
@@ -168,6 +220,7 @@ export class SoundPlayer {
         silent.connect(this.ctx.destination);
         silent.start(0);
       }
+      if (this.musicEnabled) this.loadTrack();
       return this.resume();
     } catch {
       this.setStatus('error');
@@ -208,13 +261,63 @@ export class SoundPlayer {
       }
       const start = this.ctx.currentTime + 0.005 + delayMs / 1000;
       SOUNDS[cue]((options) => tone(this.ctx, this.effects, options), start, streak);
+      if (this.trackNodes && DUCK[cue]) this.duck(start, ...DUCK[cue]);
     } catch {
       this.setStatus('error');
     }
   }
 
+  duck(at, level, hold) {
+    const { gain } = this.trackNodes.duck;
+    gain.cancelScheduledValues(at);
+    gain.setTargetAtTime(level, at, 0.01);
+    gain.setTargetAtTime(1, at + hold, 0.1);
+  }
+
+  prefetchTrack() {
+    if (this.trackState === 'none' || this.trackBytes || !this.fetchTrack) return;
+    try {
+      this.trackBytes = Promise.resolve(this.fetchTrack(this.track.url)).then((response) => {
+        if (!response.ok) throw new Error(`BGM: ${response.status}`);
+        return response.arrayBuffer();
+      });
+    } catch (error) {
+      this.trackBytes = Promise.reject(error);
+    }
+    // 失敗は loadTrack で受け取る。ここでは未処理のエラーにしない。
+    this.trackBytes.catch(() => {});
+  }
+
+  // 音源の解読には AudioContext が要るので、最初のタップの後に始める。
+  loadTrack() {
+    if (this.trackState !== 'idle' || !this.ctx) return;
+    this.prefetchTrack();
+    if (!this.trackBytes) {
+      this.trackState = 'failed';
+      return;
+    }
+    this.trackState = 'loading';
+    const ctx = this.ctx;
+    this.trackBytes
+      .then((bytes) => decodeAudio(ctx, bytes))
+      .then((buffer) => {
+        if (buffer.duration + 0.05 < this.track.duration) throw new Error('BGM: too short');
+        this.trackBuffer = buffer;
+        this.trackState = 'ready';
+      })
+      .catch(() => {
+        this.trackState = 'failed';
+      });
+  }
+
   updateMusic({ streak, urgent }) {
     if (!this.musicEnabled || !this.visible || this.ctx?.state !== 'running') return;
+    if (this.trackState !== 'none' && this.trackState !== 'failed') {
+      // 読み込み中は鳴らさずに待つ。途中で別の伴奏に切り替わらないようにする。
+      this.loadTrack();
+      if (this.trackState === 'ready') this.playTrack(streak, urgent);
+      return;
+    }
     const now = this.ctx.currentTime;
     // 描画が止まっていた間の音は追いかけず、次の拍から再開する。
     if (this.nextStepAt === null || this.nextStepAt < now) this.nextStepAt = now + 0.025;
@@ -226,5 +329,91 @@ export class SoundPlayer {
     }
     this.nextStepAt += BEAT_STEP;
     this.step = (this.step + 1) % LOOP_STEPS;
+  }
+
+  playTrack(streak, urgent) {
+    try {
+      if (!this.trackNodes) this.trackNodes = this.startTrack();
+      const nodes = this.trackNodes;
+      const now = this.ctx.currentTime;
+      const streakOn = streak >= 2;
+      if (nodes.streakOn !== streakOn) {
+        nodes.streakOn = streakOn;
+        nodes.streak.gain.setTargetAtTime(streakOn ? 1 : 0, now, streakOn ? 0.25 : 0.4);
+      }
+      if (nodes.urgentOn !== urgent) {
+        nodes.urgentOn = urgent;
+        nodes.urgent.gain.setTargetAtTime(urgent ? 1 : 0, now, urgent ? 0.08 : 0.3);
+      }
+    } catch {
+      this.stopTrack();
+      this.trackState = 'failed';
+    }
+  }
+
+  // 本編と、重ねる2つの音を同じ時刻に始め、同じ拍の位置から鳴らす。
+  startTrack() {
+    const ctx = this.ctx;
+    const { loop, streak, urgent, volume } = this.track;
+    const at = ctx.currentTime + 0.03;
+    const offset = this.trackOffset;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, at);
+    out.gain.exponentialRampToValueAtTime(volume, at + (offset > 0 ? 0.6 : 0.03));
+    out.connect(ctx.destination);
+    const duck = ctx.createGain();
+    duck.connect(out);
+    const layer = () => {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      gain.connect(duck);
+      return gain;
+    };
+    const streakGain = layer();
+    const urgentGain = layer();
+    const sources = [
+      this.loopSource(loop, duck, at, offset),
+      this.loopSource(streak, streakGain, at, streak[0] + (offset % (streak[1] - streak[0]))),
+      this.loopSource(urgent, urgentGain, at, urgent[0] + (offset % (urgent[1] - urgent[0]))),
+    ];
+    sources[0].onended = () => out.disconnect();
+    return { out, duck, streak: streakGain, urgent: urgentGain, sources, startedAt: at, offset, streakOn: false, urgentOn: false };
+  }
+
+  loopSource([start, end], destination, at, offset) {
+    const source = this.ctx.createBufferSource();
+    source.buffer = this.trackBuffer;
+    source.loop = true;
+    source.loopStart = start;
+    source.loopEnd = end;
+    source.connect(destination);
+    source.start(at, offset);
+    return source;
+  }
+
+  // イントロの後はループの中を回るので、経った時間をループの中の位置に直す。
+  trackPosition({ offset, startedAt }, now) {
+    const [start, end] = this.track.loop;
+    const position = offset + Math.max(0, now - startedAt);
+    return position < end ? position : start + ((position - start) % (end - start));
+  }
+
+  stopTrack() {
+    const nodes = this.trackNodes;
+    if (!nodes) return;
+    this.trackNodes = null;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    this.trackOffset = this.trackPosition(nodes, now);
+    let end = 0;
+    // 鳴っている途中で切ると「プツッ」と鳴るので、短くしぼってから止める。
+    if (ctx.state === 'running') {
+      const { gain } = nodes.out;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(gain.value, now);
+      gain.linearRampToValueAtTime(0, now + 0.08);
+      end = now + 0.09;
+    }
+    for (const source of nodes.sources) source.stop(end);
   }
 }
