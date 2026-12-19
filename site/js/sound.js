@@ -6,18 +6,13 @@ export const CLEAR = 'clear';
 export const VICTORY = 'victory';
 export const TIMEOUT = 'timeout';
 
-function isWrong(judge) {
-  return judge.missIndex >= 0 || judge.overflow || judge.hasNonKana;
-}
-
-// 入力の前と後の判定を比べて、鳴らす音を1つ選ぶ（鳴らさないときは null）。
-export function inputCue(
-  prev, next, { advanced = false, composing = false, deleting = false, newMiss = false, newCorrect = false } = {},
-) {
-  if (advanced) return CLEAR;
-  if (composing || deleting || next.typed === prev.typed) return null;
-  if (newMiss || (!isWrong(prev) && isWrong(next))) return MISS;
-  return newCorrect ? TYPE : null;
+// 保留中のミスと次の正解が同時に分かることもある。長い貼り付けは3連射まで。
+export function inputCues({ hits, missed, advanced, finished }, wallMode) {
+  const cues = [];
+  if (missed) cues.push(MISS);
+  for (let i = 0; i < Math.min(hits, 3); i += 1) cues.push(TYPE);
+  if (advanced) cues.push(finished && wallMode ? VICTORY : CLEAR);
+  return cues;
 }
 
 function tone(ctx, voices, { type = 'sine', from, to = from, start, duration, volume, attack = 0.004 }) {
@@ -53,11 +48,11 @@ const SOUNDS = {
     });
   },
   [TYPE](note, t) {
-    note({ type: 'triangle', from: 1320, to: 990, start: t, duration: 0.05, volume: 0.12 });
+    note({ type: 'triangle', from: 1568, to: 392, start: t, duration: 0.105, volume: 0.16 });
   },
   [MISS](note, t) {
-    note({ type: 'triangle', from: 233, to: 196, start: t, duration: 0.09, volume: 0.13 });
-    note({ type: 'triangle', from: 196, to: 156, start: t + 0.11, duration: 0.13, volume: 0.13 });
+    note({ type: 'triangle', from: 233, to: 196, start: t, duration: 0.075, volume: 0.17 });
+    note({ type: 'triangle', from: 196, to: 156, start: t + 0.08, duration: 0.1, volume: 0.17 });
   },
   [CLEAR](note, t, streak) {
     const pitches = streak >= 2 ? [784, 1047, 1319, 1568, 2093] : [784, 1047, 1319, 1568];
@@ -203,7 +198,7 @@ export class SoundPlayer {
     return this.resuming;
   }
 
-  play(cue, streak = 0) {
+  play(cue, streak = 0, delayMs = 0) {
     if (!cue || !this.enabled || !this.visible || !this.ctx) return;
     try {
       // 止まっている間に予約すると、再開したときにまとめて鳴ってしまうので、その音は鳴らさない。
@@ -211,7 +206,8 @@ export class SoundPlayer {
         this.resume();
         return;
       }
-      SOUNDS[cue]((options) => tone(this.ctx, this.effects, options), this.ctx.currentTime + 0.005, streak);
+      const start = this.ctx.currentTime + 0.005 + delayMs / 1000;
+      SOUNDS[cue]((options) => tone(this.ctx, this.effects, options), start, streak);
     } catch {
       this.setStatus('error');
     }

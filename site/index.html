@@ -61,7 +61,8 @@
             <li>名言の読みを<strong>ひらがなのまま</strong>入力します。漢字に変換しないでください。</li>
             <li>句読点（、。）は打たなくて大丈夫です。</li>
             <li>濁点や小さい文字は、いつもどおり「゛」や「小」のキーで変えてください。変える途中はミスになりません。</li>
-            <li>間違えた文字は赤くなります。消して打ち直してください。</li>
+            <li>正しく打つたびにビームが命中！ 緑は正解、黄色は次に打つ文字です。</li>
+            <li>ミスすると低い音が鳴り、入力した文字が赤くなります。消さずに、黄色の文字をそのまま打ってください。</li>
             <li>1体倒すと、確定しなくても次のモンスターに進みます。前の名言で打った文字は消さなくて大丈夫です。</li>
             <li>名言の壁では、ノーミスで連続して打ち破った最多回数にも挑戦できます。最初の目標は2問連続です。</li>
             <li>壁に挑むと軽い伴奏が流れます。ノーミスが続くと音が重なり、壁が近づくと小さな合図が入ります。「BGM」と「効果音」は別々に消せます。</li>
@@ -96,13 +97,18 @@
               <p id="wall-author" class="wall-author"></p>
             </div>
             <div id="shatter" class="shatter" aria-hidden="true"></div>
+            <div id="shots" class="shots" aria-hidden="true"></div>
             <p id="stage-message" class="stage-message" aria-live="polite"></p>
           </div>
           <p id="play-author" class="author"></p>
           <p id="play-text" class="quote-text"></p>
           <div class="reading-label"><span>ひらがなで入力</span><span id="char-progress" class="num"></span></div>
           <p id="play-reading" class="reading" aria-label="読み"></p>
-          <p class="typed-line"><span class="muted">入力：</span><span id="play-typed"></span></p>
+          <p id="typed-line" class="typed-line">
+            <span id="input-status" class="input-status"></span>
+            <span id="play-typed"></span>
+            <span id="play-next" class="next-key">次は<b id="next-kana"></b></span>
+          </p>
           <p id="play-hint" class="hint" aria-live="polite"></p>
           <input
             id="typing-input"
@@ -115,6 +121,7 @@
             spellcheck="false"
             enterkeyhint="done"
             aria-label="ここに読みを入力"
+            aria-describedby="play-next play-hint"
           />
         </div>
       </section>

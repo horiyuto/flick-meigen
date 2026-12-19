@@ -29,6 +29,12 @@ export function normalizeInput(text) {
   return toHiragana(text.normalize('NFKC')).replace(IGNORED, '');
 }
 
+export function commonPrefixLength(a, b) {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
+  return n;
+}
+
 export function flickKeyOf(ch) {
   return KEY_OF.get(ch) ?? null;
 }

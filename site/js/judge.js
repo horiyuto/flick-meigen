@@ -4,56 +4,53 @@ import { isReadingChar, isSameFlickKey, normalizeInput } from './kana.js';
 export const CORRECT = 'correct';
 export const PENDING = 'pending';
 export const MISS = 'miss';
-export const AFTER_MISS = 'after';
 export const UNTYPED = 'untyped';
 
 export function judge(reading, rawInput) {
   const typed = normalizeInput(rawInput);
   // パソコンのローマ字入力で、かなになる前の英字は入力途中として扱う。
-  const romaji = typed.match(/[a-z]+$/i)?.[0] ?? '';
-  const body = typed.slice(0, typed.length - romaji.length);
+  let pending = typed.match(/[a-z]+$/i)?.[0] ?? '';
+  const body = typed.slice(0, typed.length - pending.length);
   const states = new Array(reading.length).fill(UNTYPED);
+  const mistakes = [];
 
+  // IME の文字列はそのままに、合ったときだけ読みの位置を進める。
+  let offset = 0;
   let correctCount = 0;
-  while (
-    correctCount < body.length &&
-    correctCount < reading.length &&
-    body[correctCount] === reading[correctCount]
-  ) {
-    states[correctCount] = CORRECT;
-    correctCount += 1;
-  }
-
-  let missIndex = -1;
-  let pendingIndex = -1;
-  if (correctCount === body.length) {
-    if (romaji && correctCount < reading.length) pendingIndex = correctCount;
-  } else if (correctCount < reading.length) {
-    // 最後に打った文字は、濁点・小さい文字・トグル入力でまだ変わるかもしれない。
-    const isLastTyped = correctCount === body.length - 1 && !romaji;
-    if (isLastTyped && isSameFlickKey(body[correctCount], reading[correctCount])) {
-      pendingIndex = correctCount;
+  let wrong = '';
+  for (const ch of body) {
+    if (correctCount === reading.length) break;
+    const last = offset + ch.length === typed.length;
+    if (ch === reading[correctCount]) {
+      states[correctCount] = CORRECT;
+      correctCount += 1;
+    } else if (last && isSameFlickKey(ch, reading[correctCount])) {
+      // 濁点・小さい文字・トグル入力で、末尾はまだ変わるかもしれない。
+      pending = ch;
     } else {
-      missIndex = correctCount;
+      mistakes.push({ offset, index: correctCount, nonKana: !isReadingChar(ch) });
+      if (last) wrong = ch;
     }
+    offset += ch.length;
   }
 
+  const complete = correctCount === reading.length;
+  if (complete) pending = '';
+  const pendingIndex = pending ? correctCount : -1;
+  const missIndex = wrong ? correctCount : -1;
   if (pendingIndex >= 0) states[pendingIndex] = PENDING;
-  if (missIndex >= 0) {
-    states[missIndex] = MISS;
-    const typedEnd = Math.min(typed.length, reading.length);
-    for (let i = missIndex + 1; i < typedEnd; i += 1) states[i] = AFTER_MISS;
-  }
+  if (missIndex >= 0) states[missIndex] = MISS;
 
-  const complete = typed === reading;
   return {
     typed,
     states,
     correctCount,
+    mistakes,
+    wrong,
+    pending,
     missIndex,
     pendingIndex,
     complete,
-    overflow: !complete && correctCount === reading.length && typed.length > reading.length,
-    hasNonKana: [...body].some((ch) => !isReadingChar(ch)),
+    hasNonKana: mistakes.some(({ nonKana }) => nonKana),
   };
 }

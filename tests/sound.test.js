@@ -2,120 +2,118 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TypingSession } from '../site/js/game.js';
 import { LeftoverFilter } from '../site/js/leftover.js';
-import { CLEAR, MISS, SoundPlayer, TYPE, VICTORY, inputCue } from '../site/js/sound.js';
+import { CLEAR, MISS, SoundPlayer, TYPE, VICTORY, inputCues } from '../site/js/sound.js';
 
 // main.js の handleInput と同じ手順で、入力欄の値ごとに鳴る音を返す。
-function player(readings) {
+function player(readings, wallMode = false) {
   const session = new TypingSession(readings.map((reading) => ({ reading })));
   const filter = new LeftoverFilter();
   let now = 1000;
   return (raw, inputType, composing = false) => {
     const options = { composing, deleting: inputType?.startsWith('delete') };
-    const prevJudge = session.lastJudge;
-    const prevMisses = session.misses;
-    const prevCorrect = session.maxCorrect;
-    const { judge, advanced } = session.input(filter.extract(raw, options), (now += 100), options);
-    if (advanced) filter.nextQuestion(raw, options);
-    return inputCue(prevJudge, judge, {
-      ...options,
-      advanced,
-      newMiss: session.misses > prevMisses,
-      newCorrect: session.maxCorrect > prevCorrect,
-    });
+    const change = session.input(filter.extract(raw, options), (now += 100), options);
+    if (change.advanced) filter.nextQuestion(raw, options);
+    return inputCues(change, wallMode);
   };
 }
 
-test('new correct chars click, but pending dakuten and small kana stay silent', () => {
+test('new correct kana fire while composing, but pending dakuten and small kana stay silent', () => {
   const type = player(['がっき', 'ゆめ']);
-  assert.equal(type('か'), null);
-  assert.equal(type('が'), TYPE);
-  assert.equal(type('がつ'), null);
-  assert.equal(type('がっ'), TYPE);
-  assert.equal(type('がっき'), CLEAR);
+  const flick = (raw) => type(raw, 'insertCompositionText', true);
+  assert.deepEqual(flick('か'), []);
+  assert.deepEqual(flick('が'), [TYPE]);
+  assert.deepEqual(flick('がつ'), []);
+  assert.deepEqual(flick('がっ'), [TYPE]);
+  assert.deepEqual(flick('がっき'), [TYPE, CLEAR]);
 });
 
 test('duplicate notifications, commits and deletions make no sound', () => {
   const type = player(['がくもん', 'ゆめ']);
-  assert.equal(type('が'), TYPE);
+  assert.deepEqual(type('が', 'insertCompositionText', true), [TYPE]);
   // compositionend と input が同じ値を続けて通知する。
-  assert.equal(type('が'), null);
+  assert.deepEqual(type('が'), []);
   // 確定でカタカナや全角になっても、読みとしては同じ。
-  assert.equal(type('ガ'), null);
-  assert.equal(type('がく'), TYPE);
-  assert.equal(type('が'), null);
-  assert.equal(type(''), null);
-  assert.equal(type('がく'), null);
-  assert.equal(type('がくもん'), CLEAR);
+  assert.deepEqual(type('ガ'), []);
+  assert.deepEqual(type('がく'), [TYPE]);
+  assert.deepEqual(type('が'), []);
+  assert.deepEqual(type(''), []);
+  assert.deepEqual(type('がく'), []);
+  assert.deepEqual(type('がくもん'), [TYPE, TYPE, CLEAR]);
   // 前の問題の入力を残したまま次の問題に進むので、同じ値の通知では鳴らない。
-  assert.equal(type('がくもん'), null);
-  assert.equal(type('がくもんゆ'), TYPE);
+  assert.deepEqual(type('がくもん'), []);
+  assert.deepEqual(type('がくもんゆ'), [TYPE]);
   // 前の問題の分まで消しても鳴らない。
-  assert.equal(type('がくもん'), null);
-  assert.equal(type('がくも'), null);
+  assert.deepEqual(type('がくもん'), []);
+  assert.deepEqual(type('がくも'), []);
 });
 
-test('a miss sounds once while it remains, and again when it is retyped wrong', () => {
+test('a composing miss sounds once per attempt and the very next correct kana fires without a deletion', () => {
+  const type = player(['がく'], true);
+  assert.deepEqual(type('さ', 'insertCompositionText', true), [MISS]);
+  assert.deepEqual(type('さ'), []);
+  assert.deepEqual(type('さ'), []);
+  assert.deepEqual(type('ささ', 'insertCompositionText', true), [MISS]);
+  assert.deepEqual(type('ささか', 'insertCompositionText', true), []);
+  assert.deepEqual(type('ささが', 'insertCompositionText', true), [TYPE]);
+  assert.deepEqual(type('ささがく', 'insertCompositionText', true), [TYPE, VICTORY]);
+});
+
+test('changing a wrong kana on the same flick key does not replay the miss', () => {
   const type = player(['がく']);
-  assert.equal(type('さ'), MISS);
-  assert.equal(type('さ'), null);
-  assert.equal(type('さく'), null);
-  assert.equal(type('さ'), null);
-  assert.equal(type(''), null);
-  assert.equal(type('さ'), MISS);
-  assert.equal(type(''), null);
-  assert.equal(type('が'), TYPE);
-  assert.equal(type('がく'), CLEAR);
+  assert.deepEqual(type('さ', 'insertCompositionText', true), [MISS]);
+  assert.deepEqual(type('ざ', 'insertCompositionText', true), []);
+  assert.deepEqual(type('ざさ', 'insertCompositionText', true), [MISS]);
+  assert.deepEqual(type('ざさが', 'insertCompositionText', true), [TYPE]);
 });
 
-test('deleting in the middle makes no sound while the same miss remains', () => {
+test('deleting in the middle makes no sound but a fresh mistake does', () => {
   for (const inputType of ['deleteContentBackward', 'deleteContentForward', 'deleteByCut']) {
     const type = player(['がくもん']);
-    assert.equal(type('さくも'), MISS);
-    assert.equal(type('さも', inputType), null, inputType);
-    assert.equal(type('さも'), null);
-    assert.equal(type('さもん'), null);
+    assert.deepEqual(type('さくも'), [MISS]);
+    assert.deepEqual(type('さも', inputType), [], inputType);
+    assert.deepEqual(type('さも'), []);
+    assert.deepEqual(type('さもん'), [MISS]);
   }
 });
 
 test('deleting a correct middle char makes no sound even when the remaining text becomes wrong', () => {
   const type = player(['あいうえお']);
-  assert.equal(type('あいうえ'), TYPE);
-  assert.equal(type('あうえ', 'deleteContentBackward'), null);
-  assert.equal(type('あうえ'), null);
+  assert.deepEqual(type('あいうえ'), [TYPE, TYPE, TYPE]);
+  assert.deepEqual(type('あうえ', 'deleteContentBackward'), []);
+  assert.deepEqual(type('あうえ'), []);
 });
 
-test('deleting an extra middle char still plays the clear sound when it completes the quote', () => {
+test('an extra middle char is skipped and never has to be deleted to clear the quote', () => {
   const type = player(['がく', 'ゆめ']);
-  assert.equal(type('がさく'), MISS);
-  assert.equal(type('がく', 'deleteContentForward'), CLEAR);
-  assert.equal(type('がく'), null);
-  assert.equal(type('がくゆ'), TYPE);
+  assert.deepEqual(type('が'), [TYPE]);
+  assert.deepEqual(type('がさ'), [MISS]);
+  assert.deepEqual(type('がさく'), [TYPE, CLEAR]);
+  assert.deepEqual(type('がさく'), []);
+  assert.deepEqual(type('がさくゆ'), [TYPE]);
 });
 
-test('a same-key char sounds as a miss when the next char shows it was wrong', () => {
+test('a same-key char can sound as a miss alongside the next correct hit', () => {
   const type = player(['がく']);
-  assert.equal(type('か'), null);
-  assert.equal(type('かく'), MISS);
+  assert.deepEqual(type('か'), []);
+  assert.deepEqual(type('かが'), [MISS, TYPE]);
+  assert.deepEqual(type('かが'), []);
 });
 
-test('converting to kanji or typing past the end sounds as a miss', () => {
+test('committing kanji sounds as a miss', () => {
   const kanji = player(['がく']);
-  assert.equal(kanji('が'), TYPE);
-  assert.equal(kanji('学'), MISS);
-
-  const overflow = player(['がく']);
-  assert.equal(overflow('がくく'), MISS);
+  assert.deepEqual(kanji('が'), [TYPE]);
+  assert.deepEqual(kanji('学'), [MISS]);
 });
 
 test('romaji and conversion candidates make no sound before a real commit or clear', () => {
   const type = player(['がく', 'ゆめ']);
-  assert.equal(type('g', 'insertCompositionText', true), null);
-  assert.equal(type('学', 'insertCompositionText', true), null);
-  assert.equal(type('がく', 'insertCompositionText', true), CLEAR);
-  assert.equal(type('学', 'insertCompositionText', true), null);
-  assert.equal(type('学'), null);
-  assert.equal(type('学'), null);
-  assert.equal(type('学ゆ'), TYPE);
+  assert.deepEqual(type('g', 'insertCompositionText', true), []);
+  assert.deepEqual(type('学', 'insertCompositionText', true), []);
+  assert.deepEqual(type('がく', 'insertCompositionText', true), [TYPE, TYPE, CLEAR]);
+  assert.deepEqual(type('学', 'insertCompositionText', true), []);
+  assert.deepEqual(type('学'), []);
+  assert.deepEqual(type('学'), []);
+  assert.deepEqual(type('学ゆ'), [TYPE]);
 });
 
 function fakeAudio({ state = 'suspended', resumes = true } = {}) {

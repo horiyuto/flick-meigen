@@ -3,7 +3,7 @@ import { DAILY, PRACTICE, WALL, TypingSession, dailyChallenge, pickRandom, pickW
 import { LeftoverFilter } from './leftover.js';
 import { MONSTERS } from './monsters.js';
 import { shardPolygons } from './shatter.js';
-import { SoundPlayer, TIMEOUT, VICTORY, inputCue } from './sound.js';
+import { SoundPlayer, TIMEOUT, TYPE, inputCues } from './sound.js';
 import { BEST_LIMIT, createStore } from './storage.js';
 
 const WALL_COUNT = 10;
@@ -16,6 +16,7 @@ const STAGE_PERSPECTIVE = 450;
 // 壁が最初に見える大きさ（手前に着いたときを 1 とする）。
 const WALL_FAR_SCALE = 0.7;
 const DANGER_PROGRESS = 0.8;
+const SHOT_GAP_MS = 45;
 const MONSTER_SWAP_MS = 600;
 const SHATTER_MS = 900;
 const END_PAUSE_MS = 1400;
@@ -36,6 +37,7 @@ const input = $('typing-input');
 const stage = $('stage');
 const wall = $('wall');
 const shatter = $('shatter');
+const shots = $('shots');
 const monsterEl = $('monster');
 const leftover = new LeftoverFilter();
 
@@ -210,6 +212,7 @@ function resetStage() {
   wall.classList.add('waiting');
   wall.classList.remove('danger');
   shatter.replaceChildren();
+  shots.replaceChildren();
   $('stage-message').className = 'stage-message';
 }
 
@@ -220,38 +223,42 @@ function renderQuestion() {
   $('play-text').textContent = quote.text;
   $('wall-text').textContent = quote.text;
   $('wall-author').textContent = `― ${quote.author}`;
+  $('play-reading').replaceChildren(...[...quote.reading].map((ch) => el('span', '', ch)));
   renderJudge(session.lastJudge);
   if (session.mode !== PRACTICE) renderWall(performance.now());
 }
 
 function renderJudge(result, { reading } = session.current, preview = false) {
-  $('char-progress').textContent = `${result.correctCount} / ${reading.length} 文字`;
-  const nextIndex = result.missIndex < 0 && result.pendingIndex < 0 ? result.correctCount : -1;
-  $('play-reading').replaceChildren(
-    ...[...reading].map((ch, i) => {
-      const state = preview && i >= result.missIndex && result.missIndex >= 0
-        ? (i === result.missIndex ? 'pending' : 'untyped')
-        : result.states[i];
-      const classes = [state];
-      if (i === nextIndex) classes.push('next');
-      if (weakChars.has(ch)) classes.push('weak');
-      return el('span', classes.join(' '), ch);
-    }),
-  );
+  const { correctCount, states } = preview ? session.lastJudge : result;
+  const next = reading[correctCount];
+  $('char-progress').textContent = `${correctCount} / ${reading.length} 文字`;
+  $('play-next').hidden = !next;
+  $('next-kana').textContent = next ?? '';
+  const chars = $('play-reading').children;
+  for (let i = 0; i < reading.length; i += 1) {
+    const classes = [states[i]];
+    if (i === correctCount) classes.push('next');
+    if (weakChars.has(reading[i])) classes.push('weak');
+    const name = classes.join(' ');
+    if (chars[i].className !== name) chars[i].className = name;
+  }
 
+  const pending = preview ? result.typed : result.pending;
+  const wrong = !preview && result.wrong;
+  const state = pending ? 'pending' : wrong ? 'miss' : correctCount ? 'correct' : 'empty';
+  $('typed-line').className = `typed-line ${state}`;
+  $('input-status').textContent = { pending: '入力中', miss: '× ミス', correct: '✓ 正解', empty: '入力' }[state];
   const typed = $('play-typed');
-  const good = result.typed.slice(0, result.correctCount);
-  const rest = result.typed.slice(result.correctCount);
-  const wrong = !preview && (result.missIndex >= 0 || result.overflow || result.hasNonKana);
-  typed.replaceChildren(document.createTextNode(good), el('span', wrong ? 'wrong' : '', rest));
-  typed.scrollLeft = typed.scrollWidth;
+  typed.textContent = preview ? '' : reading.slice(0, correctCount);
+  if (wrong || pending) typed.append(el('span', wrong ? 'wrong' : 'pending', wrong || pending));
 
   let hint = '';
-  if (preview && (result.hasNonKana || result.missIndex >= 0)) hint = '変換中：ひらがなのまま入力してね';
-  else if (!preview && result.hasNonKana) hint = '漢字に変換せず、ひらがなで入力してね';
-  else if (!preview && result.missIndex >= 0) hint = `赤い文字を消して「${reading[result.missIndex]}」から打ち直そう`;
-  else if (!preview && result.overflow) hint = '余分な文字を消してね';
-  setHint(hint);
+  if (preview) hint = '変換中：ひらがなのまま入力してね';
+  else if (wrong && result.mistakes.at(-1).nonKana) hint = `消さずに「${next}」をひらがなで入力`;
+  else if (wrong) hint = `消さずに「${next}」をそのまま打とう！`;
+  else if (pending) hint = `「${next}」に変えるか、続けて「${next}」を入力`;
+  else if (!correctCount) hint = '間違えても消さずに続けてOK';
+  setHint(hint, wrong ? '' : 'info');
   $('play-miss').textContent = `ミス ${session.misses}`;
   if (session.mode === WALL) {
     $('play-streak').textContent = `ノーミス ${session.streak}連続`;
@@ -296,6 +303,27 @@ function renderWall(now) {
   wall.classList.toggle('waiting', now < session.wallStartedAt);
   wall.classList.toggle('danger', progress >= DANGER_PROGRESS);
   return progress;
+}
+
+function fireShots(cues) {
+  // 遠近変換後の壁の上端を狙う。壁が出る前はモンスターに直接当てる。
+  const waiting = wall.classList.contains('waiting');
+  const target = (waiting ? monsterEl : wall).getBoundingClientRect();
+  const area = shots.getBoundingClientRect();
+  const dy = area.bottom - target.top - (waiting ? target.height * 0.55 : 0);
+  const beams = [];
+  cues.forEach((cue, i) => {
+    if (cue !== TYPE) return;
+    const x = target.left + target.width * (waiting ? 0.5 : 0.22 + Math.random() * 0.56);
+    const dx = x - (area.left + area.width / 2);
+    const shot = el('div', 'shot');
+    shot.style.height = `${Math.hypot(dx, dy)}px`;
+    shot.style.transform = `rotate(${Math.atan2(dx, dy)}rad)`;
+    shot.style.setProperty('--delay', `${i * SHOT_GAP_MS}ms`);
+    shot.append(el('span', 'impact'));
+    beams.push(shot);
+  });
+  shots.replaceChildren(...beams);
 }
 
 function breakWall() {
@@ -351,34 +379,30 @@ function clearAll() {
 
 function handleInput(event) {
   if (!session || session.finished) return;
-  const preview = event.type !== 'compositionend'
+  const isComposing = event.type !== 'compositionend'
     && (composing || event.isComposing || event.inputType === 'insertCompositionText');
   const deleting = event.inputType?.startsWith('delete') ?? false;
-  const options = { composing: preview, deleting };
+  const options = { composing: isComposing, deleting };
   const text = leftover.extract(input.value, options);
-  const prevJudge = session.lastJudge;
-  const prevCorrect = session.maxCorrect;
   const question = session.current;
-  const prevMisses = session.misses;
-  const { judge, advanced, finished } = session.input(text, performance.now(), options);
+  const change = session.input(text, performance.now(), options);
   if (session.failed) {
     crash();
     return;
   }
-  const cue = inputCue(prevJudge, judge, {
-    ...options,
-    advanced,
-    newMiss: session.misses > prevMisses,
-    newCorrect: session.maxCorrect > prevCorrect,
-  });
+  const { judge, advanced, finished, preview } = change;
+  const wallMode = session.mode !== PRACTICE;
+  const cues = inputCues(change, wallMode);
   if (finished) sound.stopMusic();
-  sound.play(finished && session.mode !== PRACTICE ? VICTORY : cue, session.streak);
-  if (advanced && session.mode !== PRACTICE) {
+  cues.forEach((cue, i) => sound.play(cue, session.streak, i * SHOT_GAP_MS));
+  if (change.hits && wallMode) fireShots(cues);
+  else if (change.missed) shots.replaceChildren();
+  if (advanced && wallMode) {
     clearLater();
     breakWall();
   }
   if (finished) {
-    if (session.mode !== PRACTICE) {
+    if (wallMode) {
       renderJudge(judge, question);
       clearAll();
     } else finishSession();
@@ -433,7 +457,6 @@ function updateTime(now) {
 function leavePlay() {
   stopLoop();
   clearLater();
-  sound.reset();
   input.blur();
   input.value = '';
   composing = false;
@@ -441,6 +464,7 @@ function leavePlay() {
 }
 
 function quitSession() {
+  sound.reset();
   // 壁に追いつかれた後やクリアの後なら、そのまま結果を見せる。
   if (session?.finished) {
     finishSession();

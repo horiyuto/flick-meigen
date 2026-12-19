@@ -390,7 +390,8 @@ a {
   color: var(--correct);
 }
 
-.reading .next {
+.reading .next,
+.next-key b {
   color: var(--text);
   background: #ffea98;
   box-shadow: inset 0 -3px 0 #ec9524;
@@ -402,42 +403,81 @@ a {
   box-shadow: inset 0 -3px 0 #f59e0b;
 }
 
-.reading .miss {
-  color: var(--miss);
-  background: var(--miss-bg);
-  box-shadow: inset 0 -3px 0 var(--miss);
-}
-
-.reading .after {
-  color: var(--miss);
-  opacity: 0.6;
-}
-
 .reading .weak:not(.correct) {
   color: var(--weak);
   font-weight: 700;
 }
 
 .typed-line {
+  --status: var(--muted);
   display: flex;
   align-items: center;
+  gap: 8px;
   white-space: nowrap;
   margin: 12px 0 0;
   background: var(--bg);
+  border: 1px solid var(--border);
   padding: 8px 10px;
   border-radius: 10px;
   font-size: 1rem;
-  min-height: 1.6em;
+  font-weight: 700;
+}
+
+.typed-line.correct {
+  --status: var(--correct);
+  background: #f0fdf4;
+  border-color: #bbebc9;
+}
+
+.typed-line.miss {
+  --status: var(--miss);
+  background: #fff5f5;
+  border-color: #fca5a5;
+}
+
+.typed-line.pending {
+  --status: #92400e;
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.input-status {
+  flex: none;
+  background: var(--status);
+  color: white;
+  border-radius: 999px;
+  font-size: .85em;
+  padding: 1px 8px;
+  min-width: 4.6em;
+  text-align: center;
+}
+
+.next-key {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: .86em;
+}
+
+.next-key b {
+  border-radius: 5px;
+  font-size: 1.3em;
+  padding: 0 .3em;
 }
 
 #play-typed {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--correct);
   overflow: hidden;
-  white-space: nowrap;
 }
 
 #play-typed:empty::before {
-  content: 'ここをタップして入力';
-  font-size: .85rem;
+  content: 'ひらがなで入力';
+  font-size: .9em;
   color: var(--muted);
 }
 
@@ -450,6 +490,14 @@ a {
   margin: 6px 0;
 }
 
+.typed-line .wrong,
+.typed-line .pending {
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: var(--pending-bg);
+  color: var(--status);
+}
+
 .typed-line .wrong {
   color: var(--miss);
   background: var(--miss-bg);
@@ -457,7 +505,7 @@ a {
 
 .hint {
   margin: 4px 0 0;
-  min-height: 1.5em;
+  min-height: 1.6em;
   color: var(--miss);
   font-size: 0.9rem;
   font-weight: 600;
@@ -694,6 +742,76 @@ a {
   color: #9a3412;
 }
 
+.shots {
+  position: absolute;
+  inset: 0 0 6px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.shot {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 10px;
+  margin-left: -5px;
+  transform-origin: 50% 100%;
+}
+
+.shot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16cfff, #fff 36% 64%, #16cfff);
+  box-shadow: 0 0 5px #5efbff, 0 0 12px 3px #138cff;
+  transform-origin: bottom;
+  animation: beam 200ms ease-out var(--delay) both;
+}
+
+.shot::after,
+.impact {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% -50%;
+  width: clamp(36px, 17cqw, 78px);
+  aspect-ratio: 1;
+}
+
+.shot::after {
+  content: '';
+  clip-path: polygon(50% 0, 58% 31%, 82% 12%, 70% 39%, 100% 38%, 75% 54%, 93% 72%,
+    65% 66%, 68% 100%, 49% 72%, 24% 94%, 33% 66%, 0 72%, 24% 52%, 2% 33%, 35% 36%, 24% 9%, 45% 30%);
+  background: radial-gradient(closest-side, white 30%, #fff679 45%, #ffae18 70%, #ff6e15);
+  animation: spark 235ms ease-out calc(var(--delay) + 25ms) both;
+}
+
+.impact {
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow: 0 0 0 2px #0ac2ff, 0 0 12px 3px #62eaff, inset 0 0 8px #12c5ff;
+  animation: impact 270ms ease-out calc(var(--delay) + 25ms) both;
+}
+
+@keyframes beam {
+  from { opacity: 0; transform: scale(.4, 0); }
+  22%, 45% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.2, 1); }
+}
+
+@keyframes spark {
+  from { opacity: 0; transform: scale(.3); }
+  23%, 45% { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.65) rotate(18deg); }
+}
+
+@keyframes impact {
+  from { opacity: 0; transform: scale(.25); }
+  16% { opacity: 1; }
+  to { opacity: 0; transform: scale(1.45); }
+}
+
 .shatter {
   z-index: 2;
   pointer-events: none;
@@ -846,6 +964,15 @@ a {
 
   .wall.shard {
     animation-duration: 0.4s;
+  }
+
+  .shot::before,
+  .impact {
+    display: none;
+  }
+
+  .shot::after {
+    animation: message-fade 180ms ease-out var(--delay) both;
   }
 }
 

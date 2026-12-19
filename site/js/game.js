@@ -1,5 +1,6 @@
 // 出題、タイマー、ミスの記録、結果の計算。
 import { judge } from './judge.js';
+import { commonPrefixLength, isSameFlickKey } from './kana.js';
 
 export const WALL = 'wall';
 export const DAILY = 'daily';
@@ -95,7 +96,7 @@ export class TypingSession {
 
   resetQuestion() {
     this.missesAtStart = this.misses;
-    this.activeMissIndex = -1;
+    this.judgedLength = 0;
     this.maxCorrect = 0;
     this.lastJudge = judge(this.current?.reading ?? '', '');
   }
@@ -122,37 +123,47 @@ export class TypingSession {
   input(rawInput, now, { composing = false, deleting = false } = {}) {
     const quote = this.current;
     if (!quote || this.finished || this.checkWall(now)) {
-      return { judge: this.lastJudge, advanced: false, finished: this.finished };
+      return { judge: this.lastJudge, advanced: false, finished: this.finished, hits: 0, missed: false };
     }
 
     const result = judge(quote.reading, rawInput);
     if (this.startedAt === null && result.typed.length > 0) this.startedAt = now;
-    // IME の候補は表示だけ。読みが一致したときは確定キーを待たずに進める。
-    if ((composing && !result.complete) || result.typed === this.lastJudge.typed) {
-      return { judge: result, advanced: false, finished: false };
+    const change = { judge: result, advanced: false, finished: false, hits: 0, missed: false };
+    const prev = this.lastJudge;
+    if (result.typed === prev.typed) return change;
+
+    // 未確定のかなもその場で判定する。同じ誤字に濁点を付けても別のミスにはしない。
+    let firstNew = Math.min(commonPrefixLength(prev.typed, result.typed), this.judgedLength);
+    if (prev.wrong && firstNew === prev.typed.length - 1 && isSameFlickKey(prev.wrong, result.typed[firstNew])) {
+      firstNew += 1;
     }
+    const mistakes = result.mistakes.filter(({ offset }) => offset >= firstNew);
+    if (composing && mistakes.some(({ nonKana }) => nonKana)) return { ...change, preview: true };
+    // 削除で判定済みの文字が再び末尾の「入力中」に戻っても、数え直さない。
+    this.judgedLength = Math.max(firstNew, result.typed.length - result.pending.length);
 
     // 同じ位置を打ち直しても、正解した文字は1回だけ数える。
     for (let i = this.maxCorrect; i < result.correctCount; i += 1) this.stat(quote.reading[i]).seen += 1;
     if (result.correctCount > this.maxCorrect) {
-      this.typedChars += result.correctCount - this.maxCorrect;
+      const added = result.correctCount - this.maxCorrect;
+      if (!deleting) change.hits = added;
+      this.typedChars += added;
       this.maxCorrect = result.correctCount;
     }
 
-    // 同じミスが残っている間は数え直さない。消して打ち直したら、また数える。
-    if (!deleting && result.missIndex >= 0 && result.missIndex !== this.activeMissIndex) {
-      const ch = quote.reading[result.missIndex];
-      this.misses += 1;
+    if (!deleting && mistakes.length) {
+      change.missed = true;
+      this.misses += mistakes.length;
       this.streak = 0;
-      this.stat(ch).miss += 1;
-      this.missedChars[ch] = (this.missedChars[ch] ?? 0) + 1;
-    }
-    if (!deleting || result.missIndex !== this.activeMissIndex) {
-      this.activeMissIndex = deleting ? -1 : result.missIndex;
+      for (const { index } of mistakes) {
+        const ch = quote.reading[index];
+        this.stat(ch).miss += 1;
+        this.missedChars[ch] = (this.missedChars[ch] ?? 0) + 1;
+      }
     }
     this.lastJudge = result;
 
-    if (!result.complete) return { judge: result, advanced: false, finished: false };
+    if (!result.complete) return change;
 
     if (this.misses === this.missesAtStart) {
       this.perfect += 1;
@@ -163,7 +174,7 @@ export class TypingSession {
     this.wallStartedAt = now + WALL_DELAY_MS;
     if (this.index >= this.questions.length) this.finishedAt = now;
     this.resetQuestion();
-    return { judge: result, advanced: true, finished: this.finished };
+    return { ...change, advanced: true, finished: this.finished };
   }
 
   elapsed(now) {
