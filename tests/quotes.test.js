@@ -8,10 +8,18 @@ function isModern(quote) {
   return quote.born !== null && (quote.died === null || quote.died > 1955);
 }
 
+// 今使う言葉の入力を練習するので、古語・文語・漢文調の言い回しは入れない。
+// 代表的な言い回しだけを見る（すべてを見分けられるわけではない）。
+const ARCHAIC = /べし|べから|ざれ|ずして|けり|[哉此]|則ち|以て|為[さしすせ]|[せめ]よ。?$|なり。?$/;
+
 test('名言データは日本と海外が50件ずつで、idが重ならない', () => {
   assert.equal(QUOTES.filter((q) => q.region === 'japan').length, 50);
   assert.equal(QUOTES.filter((q) => q.region === 'world').length, 50);
   assert.equal(new Set(QUOTES.map((q) => q.id)).size, QUOTES.length);
+});
+
+test('名言は古語・文語・漢文調の言い回しを使わない', () => {
+  assert.deepEqual(QUOTES.filter((q) => ARCHAIC.test(q.text)).map((q) => q.id), []);
 });
 
 test('名言データには昔の人と現代の人の両方が入っている', () => {
